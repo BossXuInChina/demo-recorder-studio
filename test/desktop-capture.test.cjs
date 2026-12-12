@@ -221,6 +221,11 @@ test('隐藏 Electron 窗口保留快速切换控件和连点的真实像素，�
     assert.equal(session.events[2].repeatCount,4);
     assert.ok(session.events[2].burstMs >= 450);
     assert.equal(session.events[2].result,'连续点击 4 次 · 已选中');
+    assert.equal(session.events[2].burstGapsMs,undefined);
+    const trace = JSON.parse(await fs.readFile(path.join(profile,'访谈会话',session.archiveId,'desktop-trace.json'),'utf8'));
+    const gaps = trace.steps.find(step=>step.index===2).burstGapsMs;
+    assert.equal(gaps.length,3);
+    assert.equal(gaps.reduce((a,b)=>a+b,0),session.events[2].burstMs);
     assert.deepEqual(session.frames.slice(0,3),[0,1,2]);
     assert.ok(!session.frames.includes(3));
     assert.equal(session.frameDiagnostics[3].capture.status,'navigating');

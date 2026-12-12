@@ -46,7 +46,9 @@ function stepResult(event) {
   return event.type === 'keydown' && event.result === '键盘操作' ? '' : event.result || '';
 }
 
-function stepFrameOrigin(report, reconstructed) {
+function stepFrameOrigin(report, reconstructed, diagnostic, compact = false) {
+  if (reconstructed && diagnostic?.replay?.estimatedBurstTiming === true) return '重演参考图（点击间隔为估算值）';
+  if (compact) return reconstructed ? '重演参考图' : '';
   if (reconstructed) return '根据操作重演的参考图';
   if (report.origin === 'recorded' || (report.phase === 'stopped' && !report.origin)) return '录制现场截图';
   return report.origin === 'imported' ? '历史步骤截图' : '步骤截图';
@@ -76,6 +78,8 @@ function publicReplayReason(reason) {
   if (!reason) return '';
   const known = [
     [/输入原文|未记录的输入|私密字段|密码|隐私输入/,'缺少录制时的输入'],
+    [/连点重演结果未核实.*点击间隔为估算值/,'连点重演结果未核实（点击间隔为估算值）'],
+    [/连点重演结果未核实/,'连点重演结果未核实'],
     [/可操作控件|操作目标|控件/,'未能确认原操作控件'],
     [/滚动区域|滚动位置|滚动距离/,'未能核验滚动位置'],
     [/页面元素没有可独立核验/,'页面元素的操作结果无法核验'],
@@ -97,12 +101,13 @@ function formatFrameDiagnostic(diagnostic = {}, publicSummary = false) {
   const compactReason = publicSummary ? publicReplayReason(replay.reason) : replay.reason;
   const shortReason = compactReason ? '（'+compactReason+'）' : '';
   const blocker = Number.isInteger(replay.blockedByStep) ? replay.blockedByStep+1 : 0;
+  const timingNote = replay.estimatedBurstTiming === true ? '（点击间隔为估算值）' : '';
   const explanations = {
     not_run:'尚未运行后台补图',
     step_unreproducible:'本步无法还原'+reason,
     blocked_upstream:'重演到第 '+blocker+' 步时受阻'+(replay.blockedReason ? '（'+replay.blockedReason+'）' : '')+'，尚未执行到本步',
     session_prerequisite:'会话补图前置条件未满足'+reason,
-    reconstructed:'已补出重演参考图',
+    reconstructed:'已补出重演参考图'+timingNote,
   };
   const shortCapture = {
     captured:'已保存现场图',interrupted:'快速连操打断',navigating:'页面跳转',superseded:'新操作先发生',
@@ -111,7 +116,7 @@ function formatFrameDiagnostic(diagnostic = {}, publicSummary = false) {
   }[status] || '原记录未注明原因';
   const shortReplay = {
     not_run:'尚未补图',step_unreproducible:'本步无法还原'+shortReason,blocked_upstream:'补图止于第 '+blocker+' 步（前序重演受阻，未能继续补到本步）',
-    session_prerequisite:compactReason || '补图前置条件未满足',reconstructed:'已有重演参考图',
+    session_prerequisite:compactReason || '补图前置条件未满足',reconstructed:'已有重演参考图'+timingNote,
   }[replay.status] || '尚未补图';
   return {capture,replay:explanations[replay.status] || explanations.not_run,blocker:replay.status === 'blocked_upstream' ? blocker : 0,
     summary:(status === 'captured' ? shortCapture : '本步无现场图（'+shortCapture+'）')+'；'+shortReplay};

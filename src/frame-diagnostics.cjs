@@ -23,6 +23,7 @@ function checkedDiagnostics(items,count) {
       const {status,blockedByStep} = item.replay || {};
       if (!replayStates.has(status)) throw Error('后台补图状态无效。');
       step.replay = {status};
+      if (status === 'reconstructed' && item.replay.estimatedBurstTiming === true) step.replay.estimatedBurstTiming = true;
       if (status === 'blocked_upstream') {
         if (!Number.isInteger(blockedByStep) || blockedByStep < 0 || blockedByStep >= index) throw Error('补图受阻步骤编号无效。');
         Object.assign(step.replay,{blockedByStep,blockedReason:cleanReason(item.replay.blockedReason)});
@@ -69,7 +70,7 @@ function resolvedDiagnostics(events,frames,reconstructed,configured,issues = [],
     const capture = captured ? 'captured' : step?.capture?.status;
     const issue = issues[cursor];
     let replay = step?.replay?.status === 'reconstructed' ? undefined : step?.replay;
-    if (reference.has(index)) replay = {status:'reconstructed'};
+    if (reference.has(index)) replay = step?.replay?.status === 'reconstructed' ? step.replay : {status:'reconstructed'};
     if (!replay && issue?.start <= index) replay = legacyReplay(issue,index,chapters[index]);
     if (!replay) replay = legacyBlockers.get(index);
     return {index,
@@ -98,6 +99,7 @@ function markdownFrameNote(saved,index) {
   if (Number.isInteger(saved.shareOmitFrom) && index >= saved.shareOmitFrom && saved.frames?.includes(index)) {
     return '分享时已隐藏可能含模拟输入的画面';
   }
+  if (frame.replay?.status === 'reconstructed' && frame.replay.estimatedBurstTiming) return '重演参考图（点击间隔为估算值）';
   if (frame.capture.status === 'captured' || frame.replay?.status === 'reconstructed') return '';
   const diagnostic = {...frame,replay:{...frame.replay,reason:publicReplayReason(frame.replay?.reason),blockedReason:publicReplayReason(frame.replay?.blockedReason)}};
   return formatFrameDiagnostic(diagnostic).summary;

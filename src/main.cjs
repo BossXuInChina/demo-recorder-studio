@@ -8,6 +8,7 @@ const { createWorkspaces, demoIdSet, reorderDemoRefs } = require('./workspaces.c
 const { normalizeReport, toMarkdown, eventsWithHints, copyClickBurst } = require('./report.cjs');
 const {sampleStart} = require('./mobile-trace.cjs');
 const { createArchive } = require('./archive.cjs');
+const { createRecordingUpdate } = require('./recording-update.cjs');
 const { createFrameCapture } = require('./frame-capture.cjs');
 const {collectDesktopStep} = require('./desktop-trace.cjs');
 const { rebuildSessions } = require('./rebuild-sessions.cjs');
@@ -30,10 +31,13 @@ let busy = false, quitting = false, unsaved = false;
 let lastDemoDirectory, archive, capture, finishing, stopping, libraryTask = 0, quitAfterLibrary = false;
 let fullscreenChange = null, workspaces, departure;
 let rooms = [], roomId = null, defaultRoomId = null, quickDemos = [], usedDemos = [];
-let captureDiagnostics = new Map(), desktopSteps = [];
+let captureDiagnostics = new Map(), desktopSteps = [], journal;
 function sessionCapture(id,wc) {
-  const diagnostics = captureDiagnostics;
-  return createFrameCapture(id,archive,wc,{onDiagnostic:(index,status) => diagnostics.set(index,{index,capture:{status}})});
+  const diagnostics = captureDiagnostics, writer = journal;
+  return createFrameCapture(id,archive,wc,{onDiagnostic:(index,status) => {
+    diagnostics.set(index,{index,capture:{status}});
+    writer?.capture(index,status);
+  }});
 }
 const refs = () => roomId ? rooms.find(room => room.id === roomId)?.demos || [] : quickDemos;
 const refEntry = demo => ({...demo, title:demo.alias});
@@ -55,7 +59,8 @@ function requireIdleRoom() {
 function workspacePath() { return path.join(app.getPath('userData'),'作战室'); }
 const fresh = () => ({ phase:'empty', title:'', sessionTitle:'', rooms:[], roomId:null, defaultRoomId, quickDemos, suggestedTitle:'访谈-001', entryId:'', entries:[], events:[], startedAt:null, endedAt:null, error:'', previewReady:false, demoFullscreen:false, windowFullscreen:false });
 let state = fresh();
-const publish = () => { if (win && !win.isDestroyed()) win.webContents.send('studio:state', state); };
+const recordingUpdate = createRecordingUpdate();
+const publish = () => { if (win && !win.isDestroyed()) win.webContents.send('studio:state',recordingUpdate(state)); };
 const failed = message => { state.error = message; publish(); };
 function trustedHost(event) {
   return win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame;
@@ -328,6 +333,7 @@ async function showDemo(ref, force = false) {
     const boundary = {type:'switch',at:Date.now(),via:'manual',fromDemoKey:previous?.id,fromDemoName:previous?.alias,
       demoKey:ref.id,demoName:ref.alias,view:'演示页面',target:ref.alias,result:'切换 Demo',viewportW:width,viewportH:height};
     const index = state.events.push(boundary)-1;
+    journal.append(index,boundary);
     guest.webContents.send('capture:set',true);
     capture.take(index);
   }
@@ -420,10 +426,11 @@ function recordEvent(event, record, stableFrame = true, beforeNextAction = false
   out.demoKey = state.entryId;
   out.demoName = state.title;
   const index = state.events.push(out) - 1;
-  if (stableFrame) capture?.take(index,beforeNextAction === true,frameId);
-  else capture?.mark(index,reason === 'navigating' ? 'navigating' : 'interrupted');
   const versionId = usedDemos.find(ref => ref.id === out.demoKey)?.versionId;
   const evidence = collectDesktopStep(index,out,versionId,trace);
+  journal.append(index,out,evidence);
+  if (stableFrame) capture?.take(index,beforeNextAction === true,frameId);
+  else capture?.mark(index,reason === 'navigating' ? 'navigating' : 'interrupted');
   if (evidence) desktopSteps.push(evidence);
   unsaved = true; publish();
 }
@@ -449,6 +456,7 @@ ipcMain.on('capture:arrived',(event,page) => {
     if (latest?.type === 'switch' && latest.demoKey === state.entryId) {
       latest.view = page.view; latest.pageId = page.pageId; latest.pageSource = page.pageSource;
       if (page.viewportW > 0 && page.viewportH > 0) Object.assign(latest,{viewportW:page.viewportW,viewportH:page.viewportH});
+      journal.append(state.events.length-1,latest);
       publish();
     }
   }
@@ -460,7 +468,8 @@ ipcMain.on('capture:flushed',(e,token) => { if (e.sender === guest?.webContents 
 async function finishRecording() {
   if (finishing) return finishing;
   if (state.phase !== 'recording') return;
-  const savedState = state, job = capture, diagnostics = captureDiagnostics, trace = desktopSteps;
+  const savedState = state, job = capture, diagnostics = captureDiagnostics, trace = desktopSteps, writer = journal;
+  journal = null;
   capture = null;
   departure = null;
   savedState.phase = 'stopped';
@@ -468,7 +477,7 @@ async function finishRecording() {
   const recorded = report();
   finishing = (async () => {
     try {
-      await job.drain();
+      try { await job.drain(); } finally { await writer.close(); }
       await archive.finish(job.id,recorded,{frameDiagnostics:[...diagnostics.values()],desktopSteps:trace});
       const {frames,demos,provenance,frameDiagnostics} = await archive.open(job.id);
       Object.assign(savedState,{demos,provenance,frameDiagnostics,demoId:recorded.demoId,events:recorded.events});
@@ -522,10 +531,21 @@ async function beginRecording(inputName,suggestedAlias) {
     await archive.refreshDemoNote(id).catch(() => {});
     return id;
   },suggestedAlias ?? ref.alias);
+  try {
+    journal = await archive.startJournal(id,{startedAt,demoId:ref.alias},() => {
+      if (state.phase === 'recording' && state.startedAt === startedAt) {
+        state.draftWarning = '无法继续暂存访谈，请尽快停止录制并导出记录。';
+        publish();
+      }
+    });
+  } catch {
+    await archive.remove(id).catch(() => {});
+    throw Error('无法创建访谈草稿，请检查可用空间和目录权限后重试。');
+  }
   captureDiagnostics = new Map(); desktopSteps = [];
   capture = sessionCapture(id,guest.webContents);
   usedDemos = [ref];
-  Object.assign(state,{phase:'recording',events:[],startedAt,endedAt:null,sessionTitle:title,archiveId:null,frames:[],reconstructed:[],frameDiagnostics:[],replayIssues:[]});
+  Object.assign(state,{phase:'recording',events:[],startedAt,endedAt:null,sessionTitle:title,archiveId:null,frames:[],reconstructed:[],frameDiagnostics:[],replayIssues:[],draftWarning:'',recoveryNotice:''});
   unsaved = true; guest.webContents.send('capture:set',true);
   await refreshRooms();
 }
@@ -659,7 +679,14 @@ for (const [name,action] of Object.entries(actions)) ipcMain.handle('studio:'+na
   if (!trustedHost(event) || busy || finishing) return;
   busy = true; state.error = '';
   try { return await action(...args); }
-  catch (error) { state.error = error.message; }
+  catch (error) {
+    if (name === 'export') {
+      if (error.code === 'ENOSPC') throw Error('磁盘空间不足，请腾出空间或重试并选择其他目录。');
+      if (error.code) throw Error('报告写入失败，请重试并选择可写入的目录。');
+      throw error;
+    }
+    state.error = error.message;
+  }
   finally { busy = false; publish(); }
 });
 const mobileActions = {
@@ -681,7 +708,7 @@ async function archivedState(id) {
   const {report,frames,title,origin,reconstructed,demos,roomId:group,provenance} = saved;
   const events = eventsWithHints(saved);
   return {...fresh(),rooms,roomId:group,phase:'review',shareOmitFrom:Number.isFinite(sampleStart(saved.mobileTrace)) ? sampleStart(saved.mobileTrace) : null,archiveId:id,frames,title,sessionTitle:title,origin,reconstructed,demos,provenance,frameDiagnostics:saved.frameDiagnostics,replayIssues:saved.replayIssues || [],
-    entryId:report.demoId,startedAt:report.startedAt,endedAt:report.endedAt,events};
+    entryId:report.demoId,startedAt:report.startedAt,endedAt:report.endedAt,events,recovered:saved.recovered,archiveWarning:saved.archiveWarning};
 }
 function selectedIds(ids) {
   if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string')) throw new Error('请先选择访谈会话。');
@@ -1005,6 +1032,7 @@ app.on('second-instance',(_event,argv) => { argv.filter(isSessionFile).forEach(r
 if (primary) app.whenReady().then(async () => {
   workspaces = createWorkspaces(workspacePath());
   archive = createArchive(libraryPath(),workspaces);
+  const recovering = archive.recoverRecordings().catch(() => ({failed:1}));
   mobile = createLanBridge({
     root:app.getPath('userData'),workspaces,archive,
     getContext:() => {
@@ -1069,6 +1097,15 @@ if (primary) app.whenReady().then(async () => {
     catch (error) { state.error = error.message; }
     finally { busy = false; delete state.loading; publish(); }
   }
+  void recovering.then(recovery => {
+    if (!recovery.sessions && !recovery.failed) return;
+    state.recoveryNotice = [
+      recovery.sessions && '已从中断的 '+recovery.sessions+' 场访谈中找回 '+recovery.steps+' 步，可在会话库查看或删除。',
+      recovery.failed && '有访谈草稿未能恢复，原文件已保留。',
+    ].filter(Boolean).join(' ');
+    publish();
+    if (recovery.sessions) libraryChanged([]);
+  });
   await archive.recoverMobileImports();
   hostReady = true;
   await receivePending();

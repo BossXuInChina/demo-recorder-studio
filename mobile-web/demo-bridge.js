@@ -19,7 +19,10 @@
       else collector.flush()
       send('studio:flushed',{request:data.request})
     }
-    if (data.type==='studio:continue') collector?.setRecording(true)
+    if (data.type==='studio:continue' && collector) {
+      collector.setRecording(true)
+      send('studio:continued',{request:data.request})
+    }
   })
   const apple=/iP(?:hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
   if (apple) {

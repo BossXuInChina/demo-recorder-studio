@@ -2,6 +2,21 @@ import AppKit
 import StudioCore
 
 extension StudioController {
+    private func journalWrite(_ operation: @escaping (DesktopJournal) throws -> Void) {
+        guard let journal else { return }
+        journalQueue.async { [weak self] in
+            do { try operation(journal) }
+            catch {
+                Task { @MainActor [weak self] in
+                    guard let self, self.journal === journal else { return }
+                    self.journal = nil
+                    self.state["error"] = "无法继续保存恢复日志，请及时停止并保存本次访谈。"
+                    self.publish()
+                }
+            }
+        }
+    }
+
     func requireIdle() throws {
         if phase == "recording" { throw AppFailure("请先结束当前访谈，再调整作战室。录制期间可以切换室内的 Demo。") }
     }
@@ -17,7 +32,7 @@ extension StudioController {
     func resetState() {
         let windowFull = window.styleMask.contains(.fullScreen)
         state = Self.fresh(); state["windowFullscreen"] = windowFull
-        events = []; used = []; recordingID = nil; failedArchive = false
+        events = []; used = []; recordingID = nil; failedArchive = false; journal = nil
         captureDiagnostics = [:]; desktopSteps = []
     }
 
@@ -115,13 +130,16 @@ extension StudioController {
             event["demoKey"] = id; event["demoName"] = self.state["title"] as? String ?? alias
             let index = self.events.count
             self.events.append(event)
-            if let trace, let evidence = DesktopTrace.step(index,event:event,version:version,raw:trace) { self.desktopSteps.append(evidence) }
+            let evidence = trace.flatMap { DesktopTrace.step(index,event:event,version:version,raw:$0) }
+            if let evidence { self.desktopSteps.append(evidence) }
+            self.journalWrite { try $0.append(index:index,event:event,trace:evidence) }
             self.publish()
             return index
         }
         next.onCaptureStatus = { [weak self, weak engine] index, cause in
             guard let self, self.guest === engine else { return }
             self.captureDiagnostics[index] = ["index":index,"capture":["status":cause.rawValue]]
+            self.journalWrite { try $0.append(index:index,capture:cause) }
         }
         next.onFrame = { [weak self, weak engine] index, bytes in
             guard let self, self.guest === engine, let id = self.recordingID else { return }
@@ -132,6 +150,8 @@ extension StudioController {
             for key in ["view","pageId","pageSource","viewportW","viewportH"] {
                 if let value = page[key] { self.events[self.events.count-1][key] = value }
             }
+            let index = self.events.count-1, event = self.events[index]
+            self.journalWrite { try $0.append(index:index,event:event) }
             self.publish()
         }
         next.onDropFiles = { [weak host] board in host?.receiveFiles(from:board) ?? false }
@@ -156,6 +176,7 @@ extension StudioController {
                 "viewportW":next.webView.bounds.width,"viewportH":next.webView.bounds.height]
             events.append(event)
             let index = events.count-1
+            journalWrite { try $0.append(index:index,event:event) }
             try await next.setRecording(true); next.capture(index:index)
         } else { state["phase"] = "ready" }
         try refreshRooms()
@@ -169,6 +190,7 @@ extension StudioController {
               let ref = refs.first(where:{ $0["id"] as? String == state["entryId"] as? String }) else { throw AppFailure("请先选择可录制的 Demo。") }
         let started = isoNow()
         let draft = try store.beginSession(roomId:roomID,name:name,entry:ref,startedAt:started,activeDemoAlias:suggestedAlias)
+        journal = draft.journal
         used = [ref]; recordingID = draft.id; events = []; captureDiagnostics = [:]; desktopSteps = []
         state["phase"] = "recording"; state["startedAt"] = started; state["endedAt"] = NSNull()
         state["archiveId"] = NSNull(); state["sessionTitle"] = draft.title
@@ -181,11 +203,13 @@ extension StudioController {
         try refreshRooms(); publish()
     }
 
-    func currentReport() throws -> JSONObject {
-        try StudioReport.normalize(["schemaVersion":4,"demoId":used.first?["alias"] ?? state["title"] ?? "本地 Demo",
+    private var recordingReport: JSONObject {
+        ["schemaVersion":4,"demoId":used.first?["alias"] ?? state["title"] ?? "本地 Demo",
             "sessionTitle":state["sessionTitle"] ?? "", "startedAt":state["startedAt"] ?? NSNull(),
-            "endedAt":state["endedAt"] ?? NSNull(), "events":events])
+            "endedAt":state["endedAt"] ?? NSNull(), "events":events]
     }
+
+    func currentReport() throws -> JSONObject { try StudioReport.normalize(recordingReport) }
 
     func finishRecording() async throws {
         if let finalization { return try await finalization.value }
@@ -204,7 +228,8 @@ extension StudioController {
             state["endedAt"] = isoNow()
         }
         do {
-            let report = try currentReport()
+            await withCheckedContinuation { continuation in journalQueue.async { continuation.resume() } }
+            let report = recordingReport
             let diagnostics = Array(captureDiagnostics.values), trace = desktopSteps
             let saved = try await dataWork { store in
                 try store.finishSession(id,report:report,frameDiagnostics:diagnostics,desktopSteps:trace)
@@ -213,7 +238,8 @@ extension StudioController {
             state["archiveId"] = id; state["origin"] = "recorded"
             copyMedia(saved)
             events = try StudioReport.eventsWithHints(saved)
-            state["demoId"] = report["demoId"]; recordingID = nil; failedArchive = false
+            state["demoId"] = (saved["report"] as? JSONObject)?["demoId"]
+            recordingID = nil; failedArchive = false; journal = nil
             let missing = events.count-(saved["frames"] as? [Int] ?? []).count
             if missing > 0 { state["error"] = "已保存访谈。\(missing) 个步骤未取得现场截图，行为记录已保留。" }
         } catch {
@@ -237,7 +263,7 @@ extension StudioController {
         view["archiveId"] = id; view["title"] = saved["title"]; view["sessionTitle"] = saved["title"]
         view["entryId"] = report["demoId"]; view["demoId"] = report["demoId"]; view["startedAt"] = report["startedAt"]; view["endedAt"] = report["endedAt"]
         view["events"] = try StudioReport.eventsWithHints(saved)
-        for key in ["origin","frames","reconstructed","demos","provenance","replayIssues","frameDiagnostics","shareOmitFrom"] {
+        for key in ["origin","frames","reconstructed","demos","provenance","replayIssues","frameDiagnostics","shareOmitFrom","recovered","archiveWarning"] {
             view[key] = saved[key] ?? NSNull()
         }
         return view

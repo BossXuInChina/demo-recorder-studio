@@ -250,14 +250,16 @@ for (const platform of ['Electron','Native']) {
 
   test(platform + ' 鼠标、触屏与触控笔的四次连点只结算一张最终画面', () => {
     for (const pointerType of ['mouse','touch','pen']) {
-      const {Element,events,activities,press,advance} = recorder(platform)
+      const {Element,events,activities,press,advance,emit} = recorder(platform)
       const button = new Element('BUTTON')
       let expanded = false
       button.getAttribute = key => key === 'aria-expanded' ? String(expanded) : null
       button.hasAttribute = key => key === 'aria-expanded'
       for (let index = 0; index < 4; index++) {
-        if (index) advance(160)
+        if (index) advance([0,120,150,210][index])
         press(button,{pointerType,clientX:20+index})()
+        if (index === 1 && pointerType === 'mouse') emit('dblclick',{target:button,button:0})
+        if (index === 3) emit('dblclick',{target:button,button:0,isTrusted:false})
         expanded = !expanded
         assert.equal(events.length,0)
       }
@@ -270,6 +272,9 @@ for (const platform of ['Electron','Native']) {
       assert.deepEqual([event.type,event.via,event.repeatCount,event.burstMs,event.result],[
         'activate',pointerType,4,480,'连续点击 4 次 · 已收起',
       ])
+      assert.deepEqual(Array.from(events[0].trace.burstGapsMs),[120,150,210])
+      assert.deepEqual(Array.from(events[0].trace.burstDoubleClicks || []),pointerType === 'mouse' ? [2] : [])
+      assert.ok(!('burstGapsMs' in event) && !('burstDoubleClicks' in event))
       assert.equal(stable,true)
       assert.equal(beforeNextAction,false)
       assert.equal(reason,null)

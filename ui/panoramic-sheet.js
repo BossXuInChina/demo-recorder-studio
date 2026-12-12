@@ -210,15 +210,32 @@ function preparePanoramicSheet(report,frameSize,options = {}) {
     captured,origin,replayIssues,frameDiagnostics,shareOmitFrom,present:new Set(frames)};
 }
 
-async function buildPanoramicPage(model,pageIndex,getThumb,isCurrent = () => true) {
+function pageMetrics(model,pageIndex) {
+  const {start,end} = model.slices[pageIndex];
+  return sheetLayout({isFirstSheet:pageIndex===0,isPortrait:model.isPortrait,stepCols:model.stepCols,
+    rowCount:end-start,flowCount:pageIndex===0 ? model.flowCount : 0,flowExtra:pageIndex===0 ? model.flowExtra : 0});
+}
+
+function inBand(band,y,h) {
+  return !band || (y+h+2 >= band.top && y-2 <= band.bottom);
+}
+
+async function buildPanoramicPage(model,pageIndex,getThumb,isCurrent = () => true,band) {
   const {title,subtitle,total,isPortrait,stepCols,pages,kpis,timing,visits,visitAccents,stepVisitIndex,
     flowCount,flowExtra,captured,origin,replayIssues,frameDiagnostics,shareOmitFrom,present,events} = model;
   const {start,end,height,logicalHeight} = model.slices[pageIndex];
   const isFirstSheet = pageIndex === 0;
   const indices = new Set();
-  for (let index = start; index < end; index++) if (present.has(index)) indices.add(index);
+  const m = pageMetrics(model,pageIndex);
+  for (let index = start; index < end; index++) {
+    const y = m.stepStartY + Math.floor((index-start)/m.cols)*(m.cardH+m.gap);
+    if (present.has(index) && inBand(band,y,m.cardH)) indices.add(index);
+  }
   if (isFirstSheet) {
-    for (const v of visits.slice(0,flowCount)) if (v.frame != null) indices.add(v.frame);
+    for (const [i,v] of visits.slice(0,flowCount).entries()) {
+      const y = m.flowStartY + Math.floor(i/m.flowCols)*(m.flowCardH+m.flowGapY);
+      if (v.frame != null && inBand(band,y,m.flowCardH)) indices.add(v.frame);
+    }
   }
   const thumbs = new Map();
   const pending = [...indices];
@@ -335,7 +352,7 @@ function encodePanoramicPng(canvas) {
   });
 }
 
-async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource = src => src) {
+async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource = src => src, band) {
   const {title,subtitle,total,page,pages,isFirstSheet,isPortrait,kpis,flow,rangeLabel,rows} = sheet;
   const flowList = flow?.visits || [];
   const {cols,gap,cardW,padX,stageW,stageH,cardH,flowCols,flowGapX,flowGapY,flowCardW,
@@ -345,10 +362,11 @@ async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource =
   await loadPanoramicFonts();
   if (!isCurrent()) return null;
 
-  const width = validateExportWidth(sheet.width);
+  const target = validateExportWidth(sheet.width);
+  const width = band?.width || target;
   const scale = width / BASE_W;
-  const height = Math.round(totalH * scale);
-  if (height > maxPhysicalHeight(width)) throw Error('全景图页超出画布尺寸限制。');
+  const height = band?.height || Math.round(totalH * scale);
+  if (height > maxPhysicalHeight(width) || width > target) throw Error('全景图页超出画布尺寸限制。');
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -356,7 +374,7 @@ async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource =
   if (!g) throw Error('无法创建全景画布。');
   g.fillStyle = '#f7f6f1';
   g.fillRect(0,0,width,height);
-  g.setTransform(scale,0,0,scale,0,0);
+  g.setTransform(scale,0,0,scale,0,-(band?.top || 0)*scale);
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
 
@@ -656,6 +674,7 @@ async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource =
           g.restore();
         }
 
+        if (!inBand(band,pt.y,flowCardH)) continue;
         const missingVisit = !v.thumb;
         fillRoundRect(pt.x,pt.y,flowCardW,flowCardH,8,'#fffefa',missingVisit ? '#dfd1bc' : '#bfc5b9',1);
         g.beginPath();
@@ -786,6 +805,7 @@ async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource =
     const col = i % cols, r = Math.floor(i / cols);
     const cx = MX + col * (cardW + gap);
     const cy = stepStartY + r * (cardH + gap);
+    if (!inBand(band,cy,cardH)) continue;
     const isMissing = !row.image;
 
     fillRoundRect(cx,cy,cardW,cardH,8,isMissing ? '#fdfaf4' : '#fffefa',isMissing ? '#dfd1bc' : '#dadcd4',1);
@@ -936,6 +956,6 @@ async function drawPanoramicSheet(sheet, isCurrent = () => true, resolveSource =
 
 return {ALLOWED_EXPORT_WIDTHS,DEFAULT_EXPORT_WIDTH,MAX_PHYSICAL_HEIGHT,MAX_PHYSICAL_AREA,
   MAX_PNG_BYTES,MAX_PNG_BATCH_BYTES,MAX_PNG_BATCH_PAGES,validateExportWidth,maxPhysicalHeight,
-  preparePanoramicSheet,buildPanoramicPage,sheetLayout,pngDimensions,findFrameSize,createPanoramicThumb,
+  preparePanoramicSheet,buildPanoramicPage,sheetLayout,pageMetrics,pngDimensions,findFrameSize,createPanoramicThumb,
   drawPanoramicSheet,encodePanoramicPng};
 });

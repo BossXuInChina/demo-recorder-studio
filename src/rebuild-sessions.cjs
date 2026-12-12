@@ -21,7 +21,7 @@ async function rebuildSessions({archive,ids,choosePackage,createView,workspaces,
   async function rebuildSession(id) {
     const notify = (state,detail) => onProgress?.({task:'rebuild',id,state,detail});
     notify('running','正在检查步骤画面');
-    const {report,frames,title,demos = [],pageHints = [],replayIssues = [],roomId,mobileTrace} = await archive.open(id);
+    const {report,frames,reconstructed = [],title,demos = [],pageHints = [],replayIssues = [],roomId,mobileTrace} = await archive.open(id);
     const framed = new Set(frames), hints = new Map(pageHints.map(h => [h.index,h]));
     const needsHint = (e,i) => !!archive.setPageHints && !e.pageId && e.view === '演示页面' && !hints.has(i);
     if (report.events.length === frames.length && !report.events.some(needsHint)) {
@@ -78,11 +78,11 @@ async function rebuildSessions({archive,ids,choosePackage,createView,workspaces,
             const index = start+hint.index;
             if (!hints.has(index)) { hints.set(index,{...hint,index}); stats.addedPages=(stats.addedPages || 0)+1; verified=true; }
           } : undefined,
-          putFrame:async(i,bytes) => {
+          putFrame:async(i,bytes,estimatedBurstTiming = false) => {
             const stored=await archive.putReconstructedFrame(id,start+i,bytes);
             if (stored) {
               added++; stats.addedFrames++; verified=true; framed.add(start+i);
-              diagnostics.set(start+i,{index:start+i,replay:{status:'reconstructed'}});
+              diagnostics.set(start+i,{index:start+i,replay:{status:'reconstructed',...(estimatedBurstTiming ? {estimatedBurstTiming} : {})}});
             }
             return stored;
           }
@@ -104,7 +104,11 @@ async function rebuildSessions({archive,ids,choosePackage,createView,workspaces,
       await archive.refreshDemoNote?.(id).catch(() => {});
     }
     const available=new Set((await archive.open(id)).frames);
-    if (diagnostics.size && archive.mergeDiagnostics) await archive.mergeDiagnostics(id,[...diagnostics.values()]);
+    if (diagnostics.size && archive.mergeDiagnostics) {
+      // Replaying a prefix for a later gap must not revise the provenance of a previously saved reference.
+      const prior = new Set(reconstructed);
+      await archive.mergeDiagnostics(id,[...diagnostics.values()].filter(step => !prior.has(step.index)));
+    }
     if (archive.setReplayIssues && diagnostics.size) {
       // Persist only unresolved spans. Preserve exact causes after retries and after a chapter switch.
       const relevant=[];

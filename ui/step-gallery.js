@@ -75,7 +75,7 @@ function createStepGallery({api,byId,node,eventText,eventTime,select}) {
     stage.replaceChildren(image,svg);
     const distance = scrollBadgeDescription(event);
     if (distance) stage.append(node('span','scroll-badge',distance));
-    origin.textContent = thumb.reconstructed ? '重演参考图' : '';
+    origin.textContent = stepFrameOrigin(report,thumb.reconstructed,stepFrameDiagnostic(report,index),true);
     origin.dataset.origin = thumb.reconstructed ? 'reconstructed' : frameOriginKind(index);
     card.dataset.frameState = thumb.reconstructed ? 'reconstructed' : 'live';
   }
@@ -224,6 +224,7 @@ function createStepGallery({api,byId,node,eventText,eventTime,select}) {
       const info = eventText(event);
       const available = frames.has(i);
       const diagnostic = stepFrameDiagnostic(report,i);
+      const originText = stepFrameOrigin(report,available && references.has(i),diagnostic,true);
       const infoText = formatFrameDiagnostic(diagnostic);
       const missing = diagnostic.replay?.status === 'not_run' ? infoText.capture : infoText.summary;
       const ms = timing.ms[i];
@@ -232,7 +233,7 @@ function createStepGallery({api,byId,node,eventText,eventTime,select}) {
       card.dataset.step = i;
       card.dataset.frameState = available ? (references.has(i) ? 'reconstructed' : 'live') : 'missing';
       card.type = 'button';
-      card.setAttribute('aria-label',['回放第 '+(i+1)+' 步',info.title,info.burst?.title,available ? '' : missing].filter(Boolean).join('，'));
+      card.setAttribute('aria-label',['回放第 '+(i+1)+' 步',info.title,info.burst?.title,available ? originText : missing].filter(Boolean).join('，'));
       if (i === selected) card.setAttribute('aria-current','step');
       const stage = node('span','gallery-stage');
       stage.append(node('span','gallery-missing', available ? '正在读取截图…' : missing));
@@ -249,8 +250,7 @@ function createStepGallery({api,byId,node,eventText,eventTime,select}) {
       heading.append(node('strong','','第 '+(i+1)+' 步'),rightMeta);
       const meta = node('span','gallery-card-meta',[info.detail,info.view].filter(Boolean).join(' · '));
       const observation = node('span','gallery-detail',gestureDescription(event));
-      const isRef = available && references.has(i);
-      const origin = node('span','gallery-origin',isRef ? '重演参考图' : '');
+      const origin = node('span','gallery-origin',originText);
       if (available) origin.dataset.origin = frameOriginKind(i);
       const note = node('span','gallery-note',available && unknownStepPage(event) ? replayIssueAt(report.replayIssues,i) : '');
       note.hidden = !note.textContent;

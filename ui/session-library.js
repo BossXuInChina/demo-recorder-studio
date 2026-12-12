@@ -1,6 +1,6 @@
 'use strict';
 
-function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDeleted,onJobChange}) {
+function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDeleted,onJobChange,canOpen = () => true}) {
   const pageSize = 50;
   const batchLog = createBatchLog(byId,node,api);
   let visible = false;
@@ -18,6 +18,7 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
   let roomKey = '';
   let activeJob = null;
   let finishedNotice = null;
+  let recording = false;
   const sessionJobs = new Map();
   const roomFilter = byId('library-room');
   const selected = new Set();
@@ -56,6 +57,8 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
       text.textContent = finishedNotice.text;
       pill.dataset.tone = finishedNotice.tone || '';
       openBtn.hidden = !finishedNotice.sessionId;
+      openBtn.disabled = recording || !!pendingOpen;
+      openBtn.textContent = recording ? '停止后查看' : '查看';
       dismissBtn.hidden = finishedNotice.tone === 'running';
       pill.hidden = false;
       return;
@@ -65,9 +68,10 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
 
   function renderActions() {
     const matchingSelected = filtered.reduce((n,session) => n+Number(selected.has(session.id)),0);
-    checkbox.checked = filtered.length > 0 && matchingSelected === filtered.length;
-    checkbox.indeterminate = matchingSelected > 0 && matchingSelected < filtered.length;
-    checkbox.disabled = !filtered.length;
+    const selectable = filtered.filter(s => !s.unavailable).length;
+    checkbox.checked = selectable > 0 && matchingSelected === selectable;
+    checkbox.indeterminate = matchingSelected > 0 && matchingSelected < selectable;
+    checkbox.disabled = !selectable;
     const hasSelection = selected.size > 0;
     byId('selection-count').textContent = hasSelection
       ? '已选 ' + selected.size + ' 场'
@@ -101,7 +105,7 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
     const query = search.value.trim().toLocaleLowerCase();
     const group = roomFilter.value || '*';
     filtered = sessions.filter(s => (group === '*' || (s.roomId || '-') === group) && (!query || s.title.toLocaleLowerCase().includes(query)));
-    const matching = new Set(filtered.map(s => s.id));
+    const matching = new Set(filtered.filter(s => !s.unavailable).map(s => s.id));
     for (const id of selected) if (!matching.has(id)) selected.delete(id);
     const pages = Math.max(1, Math.ceil(filtered.length/pageSize));
     page = Math.min(page,pages-1);
@@ -111,6 +115,7 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
       tr.dataset.id = s.id;
       const choose = node('input');
       choose.type = 'checkbox';
+      choose.disabled = !!s.unavailable;
       choose.checked = selected.has(s.id);
       choose.setAttribute('aria-label','选择 '+s.title);
       const selectCell = node('td'); selectCell.append(choose);
@@ -118,9 +123,11 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
       const sessionCell = node('td','session-name');
       const titleLink = node('button','session-title-link',s.title);
       titleLink.type = 'button';
-      titleLink.disabled = !!pendingOpen;
+      titleLink.disabled = !!pendingOpen || !!s.unavailable;
       titleLink.setAttribute('aria-label','查看报告，'+s.title);
       sessionCell.append(titleLink);
+      if (s.recovered) sessionCell.append(node('span','session-recovered','中断恢复'));
+      if (s.archiveWarning) sessionCell.append(node('span','session-warning',s.archiveWarning));
       if (api?.moveSessions && group === '*') sessionCell.append(node('span','session-room',rooms.find(r => r.id === s.roomId)?.name || '未分组'));
 
       const pictures = node('td','session-frames',s.frameCount+' / '+s.count);
@@ -135,7 +142,7 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
       const openBtn = node('button','session-open', pendingOpen === s.id ? '打开中…' : '查看报告');
       openBtn.type = 'button';
       openBtn.setAttribute('aria-label','查看报告，'+s.title);
-      openBtn.disabled = !!pendingOpen;
+      openBtn.disabled = !!pendingOpen || !!s.unavailable;
       actionWrap.append(openBtn);
       if (api?.openSessionFolder) {
         const folderBtn = node('button','quiet-button session-folder','目录');
@@ -144,14 +151,14 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
         folderBtn.setAttribute('aria-label','打开本地目录，'+s.title);
         actionWrap.append(folderBtn);
       }
-      if (api?.renameSession) {
+      if (api?.renameSession && !s.unavailable) {
         const renameBtn = node('button','quiet-button session-rename','改名');
         renameBtn.type = 'button';
         renameBtn.disabled = !!job || !!pendingOpen;
         renameBtn.setAttribute('aria-label','重命名访谈 '+s.title);
         actionWrap.append(renameBtn);
       }
-      if (api?.deleteSessions) {
+      if (api?.deleteSessions && !s.unavailable) {
         const deleteBtn = node('button','quiet-button quiet-danger session-delete','删除');
         deleteBtn.type = 'button';
         deleteBtn.disabled = !!job || !!pendingOpen;
@@ -224,19 +231,21 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
   }
 
   async function open(id, allowHidden = false) {
-    if (pendingOpen || (!visible && !allowHidden)) return;
+    if (!canOpen() || pendingOpen || (!visible && !allowHidden)) return;
     const request = ++openingId;
     const fromLibrary = visible;
     pendingOpen = id;
     if (visible) renderList();
     try {
       const report = await api.openSession(id);
-      if (request === openingId && (visible || allowHidden) && report?.phase === 'review') {
-        if (finishedNotice?.sessionId === id) finishedNotice = null;
-        onOpen(report,fromLibrary);
+      if (request === openingId && canOpen() && (visible || allowHidden) && report?.phase === 'review') {
+        if (onOpen(report,fromLibrary) !== false && finishedNotice?.sessionId === id) finishedNotice = null;
       }
     } catch(error) {
-      if (request === openingId) status = '报告打开失败。'+errorText(error);
+      if (request === openingId) {
+        status = '报告打开失败。'+errorText(error);
+        if (!visible) finishedNotice = {text:'报告打开失败，请重试',tone:'failed',sessionId:id};
+      }
     } finally {
       if (request === openingId) {
         pendingOpen = '';
@@ -320,7 +329,7 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
             finishedNotice = {
               sessionId: onlyId,
               tone,
-              text: onlyTitle
+              text: total(result.failed) ? activeJob.verb+'结束，'+total(result.failed)+' 场失败' : onlyTitle
                 ? '「' + shortTitle(onlyTitle) + '」' + activeJob.verb + '已结束' + (total(result.unavailable) ? '（' + total(result.unavailable) + ' 步缺图）' : '')
                 : activeJob.verb + '已完成（' + activeJob.ids.size + ' 场）',
             };
@@ -535,6 +544,7 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
 
   checkbox.addEventListener('change',() => {
     for (const s of filtered) {
+      if (s.unavailable) continue;
       if (checkbox.checked) selected.add(s.id);
       else selected.delete(s.id);
     }
@@ -588,6 +598,12 @@ function createSessionLibrary({api,byId,node,asDate,ask,onOpen,onChanged,onDelet
       missingById:new Map([[id,Math.max(0,(report?.events?.length || 0)-new Set(report?.frames || []).size)]]),
     }),
     getSessionJob,
+    updateRecording(active) {
+      if (active === recording) return;
+      recording = active;
+      if (active && pendingOpen) { openingId++; pendingOpen = ''; }
+      updateJobPill();
+    },
     get working() { return !!job; },
     get visible() { return visible; },
   };

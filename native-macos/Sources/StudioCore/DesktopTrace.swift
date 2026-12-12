@@ -71,7 +71,19 @@ public enum DesktopTrace {
         if type == "scroll", string(event,"target") == "滚动区域", let raw = raw["scrollAnchor"] as? JSONObject {
             output["scrollAnchor"] = scroller(raw)
         }
-        return output["anchor"] != nil || output["scrollAnchor"] != nil ? output : nil
+        if type == "activate", let count = number(event["repeatCount"]), (2...99).contains(count), count.rounded() == count,
+           let gaps = vector(raw["burstGapsMs"],Int(count)-1),
+           gaps.allSatisfy({ (0...450).contains($0) && $0.rounded() == $0 }),
+           gaps.reduce(0,+) == number(event["burstMs"]) {
+            output["burstGapsMs"] = gaps.map(Int.init)
+            if let values = raw["burstDoubleClicks"] as? [Any], !values.isEmpty, values.count < Int(count),
+               let indices = vector(values,values.count),
+               indices.allSatisfy({ $0.rounded() == $0 && $0 >= 2 && $0 <= count }),
+               zip(indices,indices.dropFirst()).allSatisfy({ $0 < $1 }) {
+                output["burstDoubleClicks"] = indices.map(Int.init)
+            }
+        }
+        return output["anchor"] != nil || output["scrollAnchor"] != nil || output["burstGapsMs"] != nil ? output : nil
     }
 
     static func checked(_ steps: [JSONObject], events: [JSONObject]) throws -> [JSONObject] {

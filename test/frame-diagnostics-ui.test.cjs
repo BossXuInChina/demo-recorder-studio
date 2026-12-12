@@ -29,11 +29,13 @@ test('缺图五个视图和 Markdown 保留原始步骤、上游跳转与独立�
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const archive=createArchive(path.join(root,'访谈会话'));
   const id=await archive.create({title:'缺图诊断样例',startedAt});
-  const report={schemaVersion:4,demoId:'双方案',startedAt,events};
+  const report={schemaVersion:4,demoId:'双方案',startedAt,events:events.map((event,i)=>i===4 ?
+    {...event,repeatCount:4,burstMs:540,result:'连续点击 4 次 · 已展开'} : event)};
   const frameDiagnostics=[
     {index:1,replay:{status:'step_unreproducible',reason:'未能确认原操作控件'}},
     {index:2,capture:{status:'interrupted'},replay:{status:'blocked_upstream',blockedByStep:1,blockedReason:'未能确认原操作控件'}},
     {index:3,capture:{status:'navigating'},replay:{status:'step_unreproducible',reason:'内部路径 /Users/example/PRIVATE-TRACE-DETAIL'}},
+    {index:4,replay:{status:'reconstructed',estimatedBurstTiming:true}},
     {index:5,capture:{status:'empty_or_failed'}},
   ];
   await archive.finish(id,report,{frameDiagnostics});
@@ -55,6 +57,7 @@ test('缺图五个视图和 Markdown 保留原始步骤、上游跳转与独立�
     const card=page.locator('.gallery-card[data-step="2"]');
     assert.match(await card.textContent(),/快速连操打断.*补图止于第 2 步/);
     assert.match(await page.locator('.gallery-card[data-step="5"]').textContent(),/未返回有效画面/);
+    assert.match(await page.locator('.gallery-card[data-step="4"] .gallery-origin').textContent(),/点击间隔为估算值/);
     assert.equal(await page.locator('.gallery-card').count(),events.length);
     await card.click();
     const diagnostic=page.locator('#frame-diagnostics');
@@ -82,6 +85,8 @@ test('缺图五个视图和 Markdown 保留原始步骤、上游跳转与独立�
     await viewer.locator('#frame-diagnostics').waitFor();
     assert.equal(await viewer.locator('#frame-size').isDisabled(),true);
     await viewer.locator('#close-frame').click();
+    await page.locator('#step-seek').fill('5');
+    await page.locator('#frame-origin').filter({hasText:'点击间隔为估算值'}).waitFor();
     await page.locator('#step-seek').fill('6');
     assert.match(await page.locator('#frame-step-status').textContent(),/第 6 步/);
     assert.equal(await page.locator('#frame-context-toggle').isDisabled(),true);
@@ -109,6 +114,7 @@ test('缺图五个视图和 Markdown 保留原始步骤、上游跳转与独立�
 
     assert.equal(await page.evaluate(id=>window.studio.exportReport('md',id),id),true);
     const md=await fs.readFile(markdown,'utf8');
+    assert.match(md,/重演参考图（点击间隔为估算值）/);
     assert.match(md,/快速连操打断.*补图止于第 2 步/);
     assert.match(md,/操作数：7/);
     assert.doesNotMatch(md,/PRIVATE-TRACE-DETAIL|\/Users\/|desktop-trace/);

@@ -1,4 +1,4 @@
-function createMobileCompanion({api,openDialog,onReport}) {
+function createMobileCompanion({api,openDialog,onReport,canOpen = () => true}) {
   const $=id=>document.getElementById(id), dialog=$('mobile-companion-dialog')
   $('open-mobile').hidden=false
   let state, revision=0
@@ -48,7 +48,14 @@ function createMobileCompanion({api,openDialog,onReport}) {
     if (d.sessionId) controls.append(button('切换 Demo',()=>command('switchDemo'),!d.connected||items.length<2),
       button('结束并入库',()=>command('stop'),!d.connected),button('结束并开始下一位',()=>command('nextParticipant'),!d.connected))
     else controls.append(button('开始录制',()=>command('start'),!d.connected||!items.length))
-    if (d.last) controls.append(button('查看报告',async()=>{const report=await api.openSession(d.last.id);dialog.close();onReport(report)}))
+    if (d.last) controls.append(button('查看报告',async()=>{
+      const message = '桌面正在录制，停止后可查看手机报告。'
+      if (!canOpen()) throw Error(message)
+      const report = await api.openSession(d.last.id)
+      if (!canOpen()) throw Error(message)
+      dialog.close()
+      onReport(report)
+    }))
     el.append(controls);return el
   }
   function updateDevices() {

@@ -296,7 +296,7 @@ function createStepPlayer({api, byId, node, eventText, eventTime, onStep, onRebu
           if (frameSet.has(adjacent)) void readImage(adjacent).catch(() => {});
         }
       }
-      const origin = stepFrameOrigin(report,reconstructed);
+      const origin = stepFrameOrigin(report,reconstructed,diagnostic);
       const originEl = byId('frame-origin');
       image.src = src;
       originEl.textContent = origin;

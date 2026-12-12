@@ -25,7 +25,7 @@
 .panoramic-viewport.can-pan { cursor:grab; }
 .panoramic-viewport.is-panning { cursor:grabbing; user-select:none; }
 .panoramic-stage { width:max-content; min-width:100%; padding:16px; }
-.panoramic-stage canvas { display:block; height:auto; margin-inline:auto; box-shadow:0 1px 3px #22231f33,0 5px 16px #22231f1a; }
+.panoramic-paper { position:relative; overflow:hidden; margin-inline:auto; background:#f7f6f1; touch-action:none; box-shadow:0 1px 3px #22231f33,0 5px 16px #22231f1a; }
 .panoramic-pages { justify-content:center; }
 .panoramic-status { color:var(--muted); font-size:12px; }
 .panoramic-status:empty { display:none; }
@@ -34,3 +34,5 @@
   .panoramic-tools,.flow-map-tools { gap:4px; }
   .panoramic-tools button,.flow-map-tools button { padding-inline:6px; }
 }
+
+.panoramic-paper canvas { display:block; position:absolute; top:0; width:100%; height:100% }

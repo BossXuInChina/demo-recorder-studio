@@ -347,8 +347,8 @@ function outcome(action) {
 
 function canMergeClick(node, via, now, x, y) {
   return pending?.event.type === 'activate' && pending.burstCount > 0 && pending.burstCount < CLICK_BURST_LIMIT &&
-    node === pending.node && node.isConnected && via !== 'keyboard' && via !== 'unknown' &&
-    !node.matches(TEXT_FIELD) && now - pending.burstLast <= CLICK_BURST_WINDOW &&
+    node === pending.node && node.isConnected && via === pending.event.via && via !== 'keyboard' && via !== 'unknown' &&
+    !node.matches(TEXT_FIELD) && now >= pending.burstLast && now - pending.burstLast <= CLICK_BURST_WINDOW &&
     Math.hypot(x - pending.burstX, y - pending.burstY) <= CLICK_BURST_RADIUS &&
     !differentPage(pending.event,readPageIdentity())
 }
@@ -400,7 +400,12 @@ function flush(navigating = false, interrupted = false, beforeNextAction = false
     } else item.event.result = base
   }
   const scrollAnchor = item.scrollFrom && locator.scrollAnchorFor(item.node,item.scrollFrom)
-  const trace = item.anchor || scrollAnchor ? {anchor:item.anchor,...(scrollAnchor ? {scrollAnchor} : {})} : null
+  const trace = item.anchor || scrollAnchor || item.burstCount > 1 ? {
+    ...(item.anchor ? {anchor:item.anchor} : {}),
+    ...(scrollAnchor ? {scrollAnchor} : {}),
+    ...(item.burstCount > 1 ? {burstGapsMs:item.burstGapsMs} : {}),
+    ...(item.burstDoubleClicks ? {burstDoubleClicks:item.burstDoubleClicks} : {}),
+  } : null
   sink.onEvent(item.event, !interrupted && !navigating, beforeNextAction, navigating ? 'navigating' : interrupted ? 'interrupted' : null, trace, frameId)
 }
 
@@ -591,6 +596,7 @@ listen('click', e => {
   pointer = keyboard = null
   if (canMergeClick(node,via,now,e.clientX,e.clientY)) {
     pending.burstCount++
+    pending.burstGapsMs.push(now - pending.burstLast)
     pending.burstLast = now
     pending.burstX = e.clientX
     pending.burstY = e.clientY
@@ -601,10 +607,18 @@ listen('click', e => {
   begin('activate', via, node, {at:now,...position})
   const textField = node?.matches(TEXT_FIELD)
   if (node && !textField && via !== 'keyboard' && via !== 'unknown') {
-    Object.assign(pending,{burstCount:1,burstStart:now,burstLast:now,burstX:e.clientX,burstY:e.clientY})
+    Object.assign(pending,{burstCount:1,burstStart:now,burstLast:now,burstGapsMs:[],burstX:e.clientX,burstY:e.clientY})
     prepareClickFrame(pending)
     schedule(CLICK_SETTLE)
   } else schedule(textField ? 40 : 120)
+})
+
+// A short interval alone is not evidence that the browser fired dblclick.
+// Store the one-based click number immediately preceding the native event.
+listen('dblclick', e => {
+  if (!canRecord(e) || e.button !== 0 || !(pending?.burstCount >= 2) || controlOf(e) !== pending.node) return
+  const indices = pending.burstDoubleClicks ??= []
+  if (indices.at(-1) !== pending.burstCount) indices.push(pending.burstCount)
 })
 
 listen('beforeinput', e => {

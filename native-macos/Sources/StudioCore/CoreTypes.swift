@@ -40,6 +40,10 @@ func jsonObject(_ data: Data) throws -> JSONObject {
     guard let object = try JSONSerialization.jsonObject(with: data) as? JSONObject else { throw StudioFailure("JSON 对象无效。") }
     return object
 }
+func jsonInteger(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    return number as? Int
+}
 func jsonArray(_ data: Data) throws -> [JSONObject] {
     guard let array = try JSONSerialization.jsonObject(with: data) as? [JSONObject] else { throw StudioFailure("JSON 列表无效。") }
     return array

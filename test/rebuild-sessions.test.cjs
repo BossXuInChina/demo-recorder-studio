@@ -34,6 +34,57 @@ test('完整访谈跳过文件选择；取消缺图任务保留原报告',async 
   assert.equal(picks,1);
 });
 
+test('估算间隔标记随重演参考图保存、重试和分享，连点停点不修改公开报告',async t=>{
+  const {createArchive}=require('../src/archive.cjs');
+  const {createWorkspaces}=require('../src/workspaces.cjs');
+  const {toMarkdown}=require('../src/report.cjs');
+  const {formatFrameDiagnostic}=require('../ui/step-media.js');
+  const fs=require('node:fs/promises'),path=require('node:path'),{tmpdir}=require('node:os');
+  const root=await fs.mkdtemp(path.join(tmpdir(),'rebuild-burst-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const archive=createArchive(path.join(root,'sessions'),createWorkspaces(path.join(root,'rooms')));
+  const entry={id:'fixture',path:'fixture.html',title:'连点'};
+  const id=await archive.create({title:entry.title,startedAt:1000});
+  const events=['连续点击 4 次 · 已展开','连续点击 4 次','连续点击 4 次 · 已收起'].map((result,i)=>({
+    at:1000+i*1000,type:'activate',target:'按钮',view:'列表',viewportW:390,viewportH:500,
+    repeatCount:4,burstMs:540,x:12,y:12,result,
+  }));
+  await archive.finish(id,{schemaVersion:4,demoId:entry.title,startedAt:1000,events});
+  const sessionFile=path.join(root,'sessions',id,'session.json');
+  const original=await fs.readFile(sessionFile);
+  const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNIEREBAAFsAI008bMsAAAAAElFTkSuQmCC','base64');
+  const options={archive,ids:[id],choosePackage:async()=>({entries:[entry],dispose:async()=>{}}),
+    createView:async()=>{
+      let index=0;
+      return {wc:{
+        executeJavaScript:async()=>true,
+        executeJavaScriptInIsolatedWorld:async()=>index++===0 ? {verified:true,estimatedBurstTiming:true} :
+          '连点重演结果未核实，录制时未记录可对照的操作结果（点击间隔为估算值）',
+        capturePage:async()=>({isEmpty:()=>false,toPNG:()=>pixel}),
+      },dispose:async()=>{}};
+    },
+  };
+  assert.equal((await rebuildSessions(options)).addedFrames,1);
+  assert.equal((await rebuildSessions(options)).addedFrames,0);
+  const originalSession=await archive.open(id);
+  assert.deepEqual(await fs.readFile(sessionFile),original);
+  const share=path.join(root,'share');
+  await fs.mkdir(share);
+  assert.equal((await archive.exportFolders([id],share)).exported,1);
+  const copy=createArchive(path.join(root,'copy'),createWorkspaces(path.join(root,'copy-rooms')));
+  assert.equal((await copy.importFolder(share)).imported,1);
+  for (const saved of [originalSession,await copy.open(id)]) {
+    assert.deepEqual(saved.reconstructed,[0]);
+    assert.deepEqual(saved.frames,[0]);
+    const [verified,unverified,next]=saved.frameDiagnostics;
+    assert.deepEqual(verified.replay,{status:'reconstructed',estimatedBurstTiming:true});
+    assert.match(formatFrameDiagnostic(verified).replay,/点击间隔为估算值/);
+    assert.match(unverified.replay.reason,/连点重演结果未核实.*估算/);
+    assert.equal(next.replay.blockedByStep,1);
+    assert.match(toMarkdown(saved.report,saved),/重演参考图（点击间隔为估算值）/);
+  }
+});
+
 test('分章保存准确缺图原因，跳过已有图片，并为每场返回进度',async () => {
   const {createArchive}=require('../src/archive.cjs');
   const {createWorkspaces}=require('../src/workspaces.cjs');

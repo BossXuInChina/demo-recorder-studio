@@ -19,6 +19,9 @@
 <section id="queue" hidden><h2>本机待回传</h2><div id="pending"></div></section>
 <p id="message" role="status"></p></main>
 <section id="stage" hidden aria-label="录制中的原型"><button id="dot" aria-label="录制中，长按打开研究员操作" title="长按打开研究员操作"></button></section>
-<dialog id="drawer"><h2>研究员操作</h2><p id="progress"></p><select id="switch-demo" aria-label="切换原型"></select><button id="switch">切换 Demo</button>
+<dialog id="drawer"><h2>研究员操作</h2><p id="progress"></p>
+<p id="pause-reason" role="status" hidden></p><button id="retry-save" hidden>重试本机保存</button>
+<button id="export-saved" hidden>导出已保存的步骤</button>
+<select id="switch-demo" aria-label="切换原型"></select><button id="switch">切换 Demo</button>
 <button id="finish" class="primary">结束并回传</button><button id="next">结束并开始下一位</button><button id="continue">继续录制</button><p id="drawer-status" role="status"></p></dialog>
 </body></html>

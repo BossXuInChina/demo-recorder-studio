@@ -1,7 +1,7 @@
 {
   "name": "demo-recorder-studio",
   "productName": "Demo Recorder Studio",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "private": true,
   "description": "本地 Demo 用户行为录制台",
   "main": "src/main.cjs",

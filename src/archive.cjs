@@ -12,6 +12,7 @@ const { makeLegacyPlan, restoreLegacyPlan } = require('./portable-legacy.cjs')
 const {diagnosticsName,checkedDiagnostics,resolvedDiagnostics,portableDiagnostics} = require('./frame-diagnostics.cjs')
 const {desktopTraceName,maxDesktopTraceBytes,desktopTrace,validateDesktopTrace} = require('./desktop-trace.cjs')
 const {publishDirectory} = require('./publish-directory.cjs')
+const {journalName,maxJournalBytes,createJournal,journalDraft} = require('./desktop-journal.cjs')
 
 const MiB = 1024 * 1024
 const maxJson = 64 * MiB
@@ -184,16 +185,34 @@ function createArchive(rootPath, workspaces = null) {
     await writeAtomic(path.join(dir,'关联原型说明.txt'),lines.join('\n')+'\n')
   }
 
-  async function summaries() {
+  async function readSummary(dir,report) {
+    try {
+      const item = await readJson(path.join(dir,'summary.json'),16 * 1024)
+      if (typeof item?.title !== 'string' || typeof item.startedAt !== 'string' || !Number.isFinite(Date.parse(item.startedAt)) ||
+          !Number.isInteger(item.count) || item.count < 0 || item.count > maxSteps) throw Error('会话摘要不完整。')
+      return item
+    } catch (error) {
+      // A missing summary is an unpublished draft. A damaged one can be
+      // reconstructed for display, without overwriting a rename or receipt.
+      if (error.code === 'ENOENT') throw error
+      const saved = normalizeReport(report || await readJson(path.join(dir,'session.json')))
+      let title = saved.sessionTitle || saved.demoId
+      try { title = (await readJson(path.join(dir,'recording.json'),16384)).title || title } catch {}
+      return {...summary(String(title),saved,digest(saved)),archiveWarning:'摘要损坏，按原报告显示'}
+    }
+  }
+
+  async function summaries(includeUnavailable = false) {
     await rootReady()
     const result = []
     for (const entry of await fs.readdir(root, {withFileTypes:true})) {
       if (!entry.isDirectory() || !validId.test(entry.name)) continue
       try {
-        const item = await readJson(path.join(root, entry.name, 'summary.json'), 16 * 1024)
+        const item = await readSummary(path.join(root,entry.name))
         result.push({...item, id:entry.name})
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error
+        if (includeUnavailable && error.code !== 'ENOENT') result.push({id:entry.name,title:'无法读取的访谈 · '+entry.name.slice(0,8),
+          startedAt:'',count:0,unavailable:true,archiveWarning:'摘要和原报告均无法读取，请检查目录'})
       }
     }
     return result
@@ -213,13 +232,18 @@ function createArchive(rootPath, workspaces = null) {
     return id
   }
 
-  async function finish(id, input, {frameDiagnostics = [],desktopSteps = []} = {}) {
+  async function startJournal(id,metadata,onError) {
+    return createJournal(path.join(await sessionPath(id),journalName),id,metadata,onError)
+  }
+
+  async function finish(id, input, {frameDiagnostics = [],desktopSteps = [],recovered = false} = {}) {
     const dir = await sessionPath(id)
     const report = normalizeReport(input)
     const draft = await readJson(path.join(dir, 'recording.json'), 16 * 1024)
     const fingerprint = digest(report)
     if (!await writeAtomic(path.join(dir, 'session.json'), JSON.stringify(report), true)) {
-      if (digest(await readJson(path.join(dir, 'session.json'))) !== fingerprint) throw new Error('已归档的会话不能被另一次录制覆盖。')
+      const stored = await readJson(path.join(dir,'session.json'))
+      if (digest(recovered ? normalizeReport(stored) : stored) !== fingerprint) throw new Error('已归档的会话不能被另一次录制覆盖。')
     }
     if (frameDiagnostics.length) {
       await writeAtomic(path.join(dir,diagnosticsName),JSON.stringify({version:1,steps:checkedDiagnostics(frameDiagnostics,report.events.length)}),true)
@@ -228,8 +252,58 @@ function createArchive(rootPath, workspaces = null) {
       const trace = desktopTrace(id,report,desktopSteps)
       if (trace.steps.length) await writeAtomic(path.join(dir,desktopTraceName),JSON.stringify(trace),true)
     }
-    await writeAtomic(path.join(dir, 'summary.json'), JSON.stringify(summary(draft.title, report, fingerprint)), true)
+    const info = summary(draft.title,report,fingerprint)
+    if (recovered) info.recovered = true
+    const published = await writeAtomic(path.join(dir,'summary.json'),JSON.stringify(info),true)
+    if (!recovered) await fs.unlink(path.join(dir,journalName)).catch(() => {})
     await refreshDemoNote(id).catch(() => {})
+    return published
+  }
+
+  async function recoverRecordings() {
+    await rootReady()
+    let sessions = 0, steps = 0, failed = 0
+    for (const entry of await fs.readdir(root,{withFileTypes:true})) {
+      const id = entry.name
+      if (!entry.isDirectory() || id.length !== 36 || !validId.test(id)) continue
+      const dir = path.join(root,id)
+      try {
+        try { await fs.lstat(path.join(dir,'summary.json')); continue }
+        catch (error) { if (error.code !== 'ENOENT') throw error }
+        let bytes
+        try { bytes = await readFile(path.join(dir,journalName),maxJournalBytes) }
+        catch (error) { if (error.code === 'ENOENT') continue; throw error }
+        const draft = journalDraft(bytes,id,await readJson(path.join(dir,'recording.json'),16384))
+        if (!draft) continue
+        // An interruption during finish may have left a complete report.
+        // It is authoritative, even if the journal has a shorter tail.
+        let report = draft.report
+        try { report = normalizeReport(await readJson(path.join(dir,'session.json'))) }
+        catch (error) { if (error.code !== 'ENOENT') throw error }
+        if (!report.events.length) continue
+        const framesDir = path.join(dir,'frames')
+        const {frames,originals} = await frameIndex(framesDir,report.events.length)
+        for (const index of frames) {
+          const file = path.join(framesDir,index+(originals.has(index) ? '.png' : referenceSuffix))
+          try { checkPng(await readFile(file,maxPng)) }
+          catch (error) {
+            if (error.code) throw error
+            // Keep broken bytes for inspection, outside the PNG index.
+            try { await fs.link(file,file+'.damaged') }
+            catch (conflict) {
+              if (conflict.code !== 'EEXIST') throw conflict
+              await fs.link(file,file+'.damaged-'+randomUUID())
+            }
+            await fs.unlink(file)
+          }
+        }
+        if (await finish(id,report,{desktopSteps:draft.desktopSteps,recovered:true,frameDiagnostics:draft.frameDiagnostics.filter(s => s.index < report.events.length)})) {
+          sessions++
+          steps += report.events.length
+        }
+      } catch { failed++ }
+    }
+    return {sessions,steps,failed}
   }
 
   async function storeFrame(id, index, bytes, reconstructed, shouldCommit) {
@@ -318,20 +392,21 @@ function createArchive(rootPath, workspaces = null) {
 
   async function open(id) {
     const dir = await sessionPath(id)
-    const info = await readJson(path.join(dir, 'summary.json'), 16 * 1024)
     const report = await readJson(path.join(dir, 'session.json'))
+    const info = await readSummary(dir,report)
     const {frames, reconstructed} = await frameIndex(path.join(dir, 'frames'), report.events.length)
     let replayIssues = []
     try { replayIssues = checkedIssues(await readJson(path.join(dir,'replay-issues.json'),24 * MiB),report.events.length) }
-    catch (error) { if (error.code !== 'ENOENT') throw error }
+    catch (error) { if (error.code !== 'ENOENT') console.warn('补图说明无法读取') }
     let pageHints = []
-    try { pageHints = await readJson(path.join(dir, 'pages-inferred.json'), 24 * MiB) }
-    catch (error) { if (error.code !== 'ENOENT') throw error }
+    try { pageHints = (await readJson(path.join(dir,'pages-inferred.json'),24 * MiB)).map(normalizePageHint).filter(Boolean) }
+    catch (error) { if (error.code !== 'ENOENT') console.warn('推断页面信息无法读取') }
     const mobileTrace = await readTrace(dir,id,report)
     const configured = await readDiagnostics(dir,report.events.length)
     const frameDiagnostics = resolvedDiagnostics(report.events,frames,reconstructed,configured,replayIssues,!!mobileTrace)
     if (info.renamed) report.sessionTitle = info.title
-    return {...(mobileTrace ? {mobileTrace} : {}),title:info.title, origin:info.origin || (id.length === 36 ? 'recorded' : 'imported'), report, frames, reconstructed, frameDiagnostics,
+    return {...(mobileTrace ? {mobileTrace} : {}),...(info.recovered ? {recovered:true} : {}),...(info.archiveWarning ? {archiveWarning:info.archiveWarning} : {}),
+      title:info.title, origin:info.origin || (id.length === 36 ? 'recorded' : 'imported'), report, frames, reconstructed, frameDiagnostics,
       ...(workspaces ? workspaces.sessionInfo(id) : {}), ...(pageHints.length ? {pageHints} : {}), ...(replayIssues.length ? {replayIssues} : {})}
   }
 
@@ -342,12 +417,21 @@ function createArchive(rootPath, workspaces = null) {
 
   async function list() {
     const records = []
-    for (const {fingerprint, immutableSourceDigest:source, renamed, ...item} of await summaries()) {
-      const {frames} = await frameIndex(path.join(root, item.id, 'frames'), item.count)
-      let lastLongshotExport
-      try { lastLongshotExport = await readJson(path.join(root, item.id, 'last-longshot.json'), 1024) }
-      catch (error) { if (error.code !== 'ENOENT') throw error }
-      records.push({...item, frameCount:frames.length, ...(lastLongshotExport ? {lastLongshotExport} : {}), ...(workspaces ? workspaces.sessionInfo(item.id) : {})})
+    for (const {fingerprint, immutableSourceDigest:source, renamed, ...item} of await summaries(true)) {
+      const warnings = [item.archiveWarning]
+      let frameCount = 0
+      try {
+        frameCount = (await frameIndex(path.join(root,item.id,'frames'),item.count)).frames.length
+        if (workspaces) Object.assign(item,workspaces.sessionInfo(item.id))
+      } catch { item.unavailable = true; warnings.push('无法读取画面或关联原型，请检查目录') }
+      try {
+        const last = await readJson(path.join(root,item.id,'last-longshot.json'),1024)
+        if (typeof last?.at !== 'string' || !Number.isFinite(Date.parse(last.at)) || !Number.isInteger(last.pages) ||
+            last.pages < 1 || !Number.isInteger(last.missing) || last.missing < 0) throw Error()
+        item.lastLongshotExport = last
+      } catch (error) { if (error.code !== 'ENOENT') warnings.push('长图导出时间未知') }
+      const archiveWarning = warnings.filter(Boolean).join(' · ')
+      records.push({...item,frameCount,...(archiveWarning ? {archiveWarning} : {})})
     }
     return records.sort((a,b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id))
   }
@@ -828,11 +912,11 @@ function createArchive(rootPath, workspaces = null) {
   async function recoverMobileImports() {
     if (!workspaces) return
     for (const {id} of await summaries()) {
-      let binding
-      try { binding = await readJson(path.join(root,id,'mobile-import.json')) }
-      catch (error) { if (error.code === 'ENOENT') continue; throw error }
-      workspaces.acceptMobile(id,binding)
-      await finishMobileUpgrade(id)
+      try {
+        const binding = await readJson(path.join(root,id,'mobile-import.json'))
+        workspaces.acceptMobile(id,binding)
+        await finishMobileUpgrade(id)
+      } catch (error) { if (error.code !== 'ENOENT') console.warn('有一场手机访谈无法恢复关联，原记录已保留。') }
     }
   }
 
@@ -841,7 +925,7 @@ function createArchive(rootPath, workspaces = null) {
     return ingest(path.dirname(path.resolve(file)), null, path.basename(file))
   }
 
-  return {create, sessionDir:sessionPath, refreshDemoNote, sourceReceipt, commitMobile, finish, markLongshotExported, setPageHints, setReplayIssues, mergeDiagnostics, desktopReplayTrace, putFrame, putReconstructedFrame, frame, frameDetails, open, list, legacy, hasLegacy, importFolder, importFile, importSource, recoverMobileImports, exportFolders, remove, rename}
+  return {create, startJournal, recoverRecordings, sessionDir:sessionPath, refreshDemoNote, sourceReceipt, commitMobile, finish, markLongshotExported, setPageHints, setReplayIssues, mergeDiagnostics, desktopReplayTrace, putFrame, putReconstructedFrame, frame, frameDetails, open, list, legacy, hasLegacy, importFolder, importFile, importSource, recoverMobileImports, exportFolders, remove, rename}
 }
 
 module.exports = {createArchive}

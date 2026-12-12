@@ -59,6 +59,8 @@ test('v4 连点次数和耗时可选，校验取值后在 Markdown 操作列显�
     {...event,type:'input',repeatCount:2,burstMs:20},
   ]
   const report = normalizeReport({schemaVersion:4,startedAt,events})
+  const extra = {...report,events:report.events.map(e=>({...e,burstGapsMs:[120,150,200],burstDoubleClicks:[2],estimatedBurstTiming:true}))}
+  assert.equal(JSON.stringify(normalizeReport(extra)),JSON.stringify(report))
   assert.deepEqual(normalizeReport(JSON.parse(JSON.stringify(report))),report)
   assert.deepEqual(report.events.map(e => [e.repeatCount,e.burstMs]),[
     [undefined,undefined],[4,470],[2,0],[99,60000],[2,undefined],[3,undefined],[2,undefined],

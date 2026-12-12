@@ -19,7 +19,7 @@ cp "$project/ui/icon.icns" "$bundle/Resources/"
 ditto --noextattr --norsrc "$project/ui" "$bundle/Resources/ui"
 ditto --noextattr --norsrc "$project/mobile-web" "$bundle/Resources/mobile-web"
 ditto --noextattr --norsrc Resources "$bundle/Resources/Native"
-cp "$project/shared/"{recorder-core,desktop-recorder}.js "$bundle/Resources/Native/"
+cp "$project/shared/"{recorder-core,desktop-recorder,desktop-replay}.js "$bundle/Resources/Native/"
 codesign --force --deep --sign - "$stage/$app"
 codesign --verify --deep --strict "$stage/$app"
 (cd "$stage" && ditto -c -k --sequesterRsrc --keepParent "$app" "$zip")

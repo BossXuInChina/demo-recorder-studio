@@ -11,7 +11,7 @@ const scroll={type:'scroll',target:'滚动区域',view:'演示页面',via:'mouse
 const click={type:'activate',target:'按钮',view:'演示页面',via:'mouse',viewportW:1800,viewportH:1169,result:'已展开',x:65,y:42};
 function report(events) {return {schemaVersion:4,demoId:entry.title,events};}
 function runner(events,options={}) {
-  const controls={opened:false,disposed:false,clicks:0,writes:[],frames:[],captured:[],taps:0,waits:[]};
+  const controls={opened:false,disposed:false,clicks:0,writes:[],frames:[],captured:[],taps:0,waits:[],estimated:[],doubles:[]};
   const location=new URL('https://demo.test/index.html');
   const visibleElement={
     isConnected:true,checkVisibility:()=>true,
@@ -22,6 +22,10 @@ function runner(events,options={}) {
     matches:()=>false,closest:selector => selector.startsWith('button,')?button:null,
     checkVisibility:()=>!options.hideAt || controls.clicks < options.hideAt,
     click() {controls.clicks++; if (!options.keepClosed && controls.clicks >= (options.openAt || 1)) controls.opened=true;},
+    dispatchEvent(event) {
+      if (event.type === 'click') this.click();
+      else if (event.type === 'dblclick') controls.doubles.push(controls.clicks);
+    },
   };
   const scrollers=(options.max || [1200,82]).map(max => ({...visibleElement,clientHeight:200,scrollHeight:200+max,scrollTop:0,scrollLeft:0,
     clientWidth:100,scrollWidth:100,scrollTo({top,left}) {this.scrollTop=top;this.scrollLeft=left;}}));
@@ -92,7 +96,7 @@ function runner(events,options={}) {
         },
       },dispose:async()=>{controls.disposed=true;}};
     },
-    putFrame:async (i,png)=>{controls.writes.push(i);controls.frames.push([i,png.toString(),controls.clicks]);},
+    putFrame:async (i,png,estimated)=>{if (estimated) controls.estimated.push(i);controls.writes.push(i);controls.frames.push([i,png.toString(),controls.clicks]);},
   }};
 }
 
@@ -129,18 +133,55 @@ test('坐标命中错误、结果不符和滚动歧义均保留缺图，不继�
   }
 });
 
-test('连点按记录次数逐次派发，等待最后一次画面并核验附加操作结果',async()=>{
-  const burst = {...click,repeatCount:4,burstMs:180};
-  for (const result of ['连续点击 4 次','连续点击 4 次 · 已展开','已展开']) {
+test('旧连点按 N−1 个间隔分配总时长，只有核验成功才写入带估算标记的参考图',async()=>{
+  const burst = {...click,repeatCount:4,burstMs:541};
+  for (const result of ['连续点击 4 次 · 已展开','已展开']) {
     const {controls,work} = runner([{...burst,result}],{openAt:4});
     assert.deepEqual(await rebuildEvents(work),{addedFrames:1,unavailable:0});
     assert.deepEqual(controls.frames,[[0,'https://demo.test/index.html',4]]);
-    assert.deepEqual(controls.waits.slice(-4),[45,45,45,140]);
+    assert.deepEqual(controls.waits.slice(-4),[180,181,180,140]);
+    assert.deepEqual(controls.estimated,[0]);
+    assert.deepEqual(controls.doubles,[]);
   }
-  const capped = runner([{...burst,repeatCount:110,burstMs:0,result:'连续点击 110 次'}]);
+  const capped = runner([{...burst,repeatCount:110,burstMs:undefined,result:'连续点击 110 次'}]);
   await rebuildEvents(capped.work);
   assert.equal(capped.controls.clicks,99);
   assert.equal(capped.controls.waits.filter(ms=>ms===20).length,98);
+});
+
+test('连点重演仅用匹配版本的私有轨迹，双击需有浏览器事件证据',async()=>{
+  const burst = {...click,repeatCount:4,burstMs:540,result:'连续点击 4 次 · 已展开'};
+  const versionId = 'a'.repeat(64);
+  for (const [raw,estimated,doubles] of [
+    [{burstGapsMs:[160,120,260],burstDoubleClicks:[2,4]},false,[2,4]],
+    [{burstGapsMs:[160,120,260]},false,[]],
+    [{burstGapsMs:[160,120,260],burstDoubleClicks:[2,2]},false,[]],
+    [{burstGapsMs:[160,120,260],burstDoubleClicks:[2],versionId:'b'.repeat(64)},true,[]],
+    [{burstGapsMs:[160,120,261],burstDoubleClicks:[2]},true,[]],
+  ]) {
+    const {work,controls} = runner([burst],{openAt:4});
+    const outcome = await rebuildEvents({...work,versionId,desktopSteps:new Map([[0,{versionId,...raw}]])});
+    assert.deepEqual(outcome,{addedFrames:1,unavailable:0});
+    assert.deepEqual(controls.waits.slice(-4),estimated ? [180,180,180,140] : [160,120,260,140]);
+    assert.deepEqual(controls.estimated,estimated ? [0] : []);
+    assert.deepEqual(controls.doubles,doubles);
+  }
+});
+
+test('只记录次数的连点即使已派发也不算核验成功，同一场景的后续步骤不得沿用未知状态',async()=>{
+  for (const existing of [[],[0]]) {
+    const {work,controls} = runner([{...click,repeatCount:4,burstMs:540,result:'连续点击 4 次'},click],{keepClosed:true,existing});
+    const verified=[], issues=[];
+    const outcome=await rebuildEvents({...work,onVerified:i=>verified.push(i),onIssue:(...issue)=>issues.push(issue)});
+    assert.equal(controls.clicks,4);
+    assert.equal(outcome.addedFrames,0);
+    assert.equal(outcome.unavailable,2-existing.length);
+    assert.match(outcome.reason,/连点重演结果未核实.*估算/);
+    assert.deepEqual(verified,[]);
+    assert.deepEqual(issues.map(([first,last])=>[first,last]),[[0,1]]);
+    assert.deepEqual(controls.captured,[]);
+    assert.deepEqual(controls.writes,[]);
+  }
 });
 
 test('连点的控件提前消失时，只有匹配原结果才保存画面',async()=>{
@@ -267,9 +308,26 @@ test('可定位的历史文本输入仅用于续演，直到后续画面与代�
   assert.deepEqual(privateReplay.controls.writes,[]);
 });
 
-test('Electron 与原生 macOS 使用相同的桌面回放核验逻辑',()=>{
-  const source=fs.readFileSync(require.resolve('../src/event-replay.cjs'),'utf8');
+test('WebKit 从打包的共享回放脚本加载，与 Electron 对同一连点使用相同的间隔与核验结果',async()=>{
+  const source=fs.readFileSync(require.resolve('../shared/desktop-replay.js'),'utf8');
   const native=fs.readFileSync(path.join(__dirname,'../native-macos/Sources/NativeStudio/ReplayEngine.swift'),'utf8');
-  const replay=source.match(/async function replayStep\([\s\S]*?(?=\nfunction waitWindow)/)[0].trim();
-  assert.ok(native.includes(replay));
+  const pack=fs.readFileSync(path.join(__dirname,'../native-macos/package-native.sh'),'utf8');
+  assert.match(native,/scripts\.appendingPathComponent\("desktop-replay\.js"\)/);
+  assert.doesNotMatch(native,/async function replayStep/);
+  assert.match(pack,/shared\/.*desktop-replay/);
+  const trace={versionId:'a'.repeat(64),burstGapsMs:[110,155,275]};
+  for (const result of ['连续点击 4 次 · 已展开','连续点击 4 次']) {
+    const burst={...click,repeatCount:4,burstMs:540,result};
+    const electron=runner([burst],{openAt:4}), webkit=runner([burst],{openAt:4});
+    const output=await rebuildEvents({...electron.work,desktopSteps:new Map([[0,trace]]),versionId:trace.versionId});
+    const {wc}=await webkit.work.createView({},entry,{width:1800,height:1169});
+    await wc.executeJavaScript(source,false);
+    await wc.executeJavaScript('globalThis.StudioDesktopRecorder={desktopLocator:()=>({})};',false);
+    const answer=await wc.executeJavaScript('replayStudioStep('+JSON.stringify(burst)+',900,'+JSON.stringify(trace)+',[])',false);
+    assert.equal(webkit.controls.clicks,4);
+    assert.deepEqual(webkit.controls.waits,electron.controls.waits);
+    assert.deepEqual(webkit.controls.waits.slice(-4),[110,155,275,140]);
+    assert.equal(answer,result.endsWith('已展开') ? '' : '连点重演结果未核实，录制时未记录可对照的操作结果');
+    assert.equal(output.addedFrames,answer ? 0 : 1);
+  }
 });

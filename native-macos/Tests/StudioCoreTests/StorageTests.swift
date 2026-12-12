@@ -456,9 +456,10 @@ final class StorageTests: XCTestCase {
         const {w,a}=storage(args[0]),room=w.createRoom('产品组'),[demo]=await w.addDemos(room.id,[args[1]]);
         const startedAt='2026-12-01T00:00:00.000Z',e={at:Date.parse(startedAt)+300,type:'activate',via:'mouse',view:'演示页面',target:'详情',result:''};
         const {id,title}=await w.beginSession(room.id,'产品组',title=>a.create({title,entryId:demo.entryId,startedAt}));
-        const burst={...e,repeatCount:4,burstMs:470,result:'连续点击 4 次 · 已选中'};
+        const burst={...e,demoKey:demo.id,repeatCount:4,burstMs:470,result:'连续点击 4 次 · 已选中'};
         w.bindSession(id,room.id,[demo]); const report=normalizeReport({schemaVersion:4,demoId:demo.alias,sessionTitle:title,startedAt,endedAt:startedAt,events:[burst,{...e,at:e.at+500},e]});
-        await a.finish(id,report); const png=Buffer.from(args[3],'base64');
+        const step=require('./src/desktop-trace.cjs').collectDesktopStep(0,burst,demo.versionId,{burstGapsMs:[120,150,200],burstDoubleClicks:[2]});
+        await a.finish(id,report,{desktopSteps:[step]}); const png=Buffer.from(args[3],'base64');
         await a.putFrame(id,0,png);await a.putReconstructedFrame(id,1,png);
         await a.setPageHints(id,[{index:1,view:'详情',pageId:'page-1234abc',pageSource:'breadcrumb'}]);
         await a.setReplayIssues(id,[{start:2,end:2,reason:'无法核对'}]);
@@ -472,6 +473,15 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(try store.listSessions().first?["frameCount"] as? Int,2)
         XCTAssertEqual(try store.openSession(id)["reconstructed"] as? [Int],[1])
         let saved = try store.openSession(id), report = try XCTUnwrap(saved["report"] as? JSONObject)
+        let step = try XCTUnwrap(store.desktopReplayTrace(id,report:report).first)
+        XCTAssertEqual(step["burstGapsMs"] as? [Int],[120,150,200])
+        XCTAssertEqual(step["burstDoubleClicks"] as? [Int],[2])
+        let burst = try XCTUnwrap(list(report,"events").first)
+        for invalid in [[120,150,201],[470],[-1,271,200],[451,10,9]] {
+            XCTAssertNil(DesktopTrace.step(0,event:burst,version:version,raw:["burstGapsMs":invalid]))
+        }
+        XCTAssertNil(DesktopTrace.step(0,event:burst,version:version,raw:["burstGapsMs":[true,269,200] as [Any]]))
+        XCTAssertNil(DesktopTrace.step(0,event:burst,version:version,raw:["burstGapsMs":[120,150,200],"burstDoubleClicks":[2,2]])?["burstDoubleClicks"])
         let markdown = try StudioReport.markdown(report)
         XCTAssertEqual(markdown,fixture["markdown"] as? String)
         XCTAssertTrue(markdown.contains("连续点击 4 次（0.47 秒） | 鼠标 | 详情 | 已选中"))
@@ -497,6 +507,7 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(imported["failed"] as? Int,0)
         XCTAssertEqual(try recipient.importSessions(exports)["skipped"] as? Int,1)
         let received = try recipient.openSession(id)
+        XCTAssertTrue(recipient.desktopReplayTrace(id,report:report).isEmpty)
         assertBurst(in: try XCTUnwrap(received["report"] as? JSONObject))
         XCTAssertEqual(list(received,"demos").first?["available"] as? Bool,true)
         XCTAssertEqual(received["roomId"] as? String,roomID)
@@ -509,7 +520,7 @@ final class StorageTests: XCTestCase {
         XCTAssertFalse(try recipient.writeFrame(native.id,index:0,data:png,reconstructed:true))
         var next = report
         next["sessionTitle"] = native.title
-        try recipient.finishSession(native.id,report:next)
+        try recipient.finishSession(native.id,report:next,desktopSteps:[step])
         try recipient.finishSession(native.id,report:next)
         var different = next
         different["events"] = []
@@ -519,10 +530,13 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(try recipient.exportSessions([id,native.id],to:nativeShare)["failed"] as? Int,0)
         let remote = try node("""
         const {w,a}=storage(args[0]),r=await a.open(args[1]);assert.equal(r.title,'访谈 A/B');assert.equal(r.report.sessionTitle,r.title);
+        const trace=await a.desktopReplayTrace(args[1],r.report);
+        assert.deepEqual(trace.steps[0].burstGapsMs,[120,150,200]);assert.deepEqual(trace.steps[0].burstDoubleClicks,[2]);
         assert.deepEqual(r.frames,[0]);assert.deepEqual(r.reconstructed,[]);assert.equal(w.getNaming(args[2]).nextNumber,3);
         const pack=await w.openPack(r.demos[0].versionId);assert.equal(String(await pack.read('assets/lazy/模块.js')),"console.log('local')");
         const {a:reader}=storage(p.join(root,'second-electron')),stats=await reader.importFolder(args[3]);
         const restored=await reader.open(args[4]);assert.equal(restored.replayIssues[0].reason,'无法核对');assert.deepEqual(restored.reconstructed,[1]);
+        assert.equal(await reader.desktopReplayTrace(args[1],(await reader.open(args[1])).report),null);
         for (const {report} of [restored,await reader.open(args[1])]) {
           assert.equal(report.schemaVersion,4);assert.equal(report.events[0].repeatCount,4);assert.equal(report.events[0].burstMs,470);
           assert.ok(!Object.hasOwn(report.events[1],'repeatCount') && !Object.hasOwn(report.events[1],'burstMs'));

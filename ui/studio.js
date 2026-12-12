@@ -47,6 +47,8 @@ let pendingRoomView = null;
 const openingDialogs = new Set();
 document.addEventListener('close', scheduleBounds, true);
 let timelineSignature = '';
+let timelineEvents, timelineCount = 0;
+let resyncRequest;
 let reportSignature = '';
 let reportEvents = null;
 let prototypeSignature = '';
@@ -125,6 +127,7 @@ const player = createStepPlayer({
 
 library = createSessionLibrary({
   api,byId,node,asDate,ask:roomTools.ask,
+  canOpen:() => liveState.phase !== 'recording',
   onOpen:(report,fromLibrary) => showArchivedReport(report,fromLibrary || liveState.phase === 'empty' ? 'library' : 'preview'),
   onChanged:refreshArchivedReport,
   onDeleted(removedIds) {
@@ -148,6 +151,7 @@ function closeRoomPage() {
 }
 
 function setLibraryVisible(show) {
+  if (show && liveState.phase === 'recording') return;
   closeRoomPage();
   library.setVisible(show);
 }
@@ -300,6 +304,7 @@ function currentReportOrigin() {
 }
 
 function showArchivedReport(next,returnTo = currentReportOrigin()) {
+  if (liveState.phase === 'recording') return false;
   if (returnTo === 'preview' || returnTo === 'home') {
     clearArchivedReports();
     viewingSession = false;
@@ -317,6 +322,7 @@ function showArchivedReport(next,returnTo = currentReportOrigin()) {
   retryAction = null;
   render();
   byId('show-replay').focus({preventScroll:true});
+  return true;
 }
 
 async function refreshArchivedReport() {
@@ -400,13 +406,22 @@ function renderTimeline() {
   byId('empty-detail').textContent = state.phase === 'recording' ? '请在左侧 Demo 中进行操作。' : state.phase === 'stopped' ? '可以重新开始录制，或导出这次会话。' : '开始录制后，在 Demo 中的操作会依次显示在这里。';
   limitInfo.hidden = events.length <= recentLimit;
   if (!limitInfo.hidden) limitInfo.textContent = '最近 ' + recentLimit + ' 个行为，完整记录可导出。';
-  const last = events.at(-1);
-  const signature = JSON.stringify([state.entryId,state.startedAt,events.length,last]);
-  if (timelineSignature === signature) return;
+  const signature = JSON.stringify([state.entryId,state.startedAt,events.length,events.at(-1)]);
+  if (timelineEvents === events && timelineSignature === signature) return;
+  const append = timelineEvents === events && timelineCount > 0 && timelineCount <= events.length;
   timelineSignature = signature;
+  timelineEvents = events;
   const follow = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 45;
+  // The previous final row can change when a newly mounted Demo reports its page.
+  const start = Math.max(0,events.length-recentLimit,append ? timelineCount-1 : 0);
+  if (append) {
+    timeline.lastElementChild?.remove();
+    const keep = recentLimit - (events.length-start);
+    while (timeline.childElementCount > keep) timeline.firstElementChild.remove();
+  } else timeline.replaceChildren();
+  timelineCount = events.length;
   const rows = document.createDocumentFragment();
-  for (const event of events.slice(-recentLimit)) {
+  for (const event of events.slice(start)) {
     const { title, detail, view, result, burst } = eventText(event);
     const item = node('li');
     item.append(node('time','',eventTime(event)));
@@ -421,7 +436,7 @@ function renderTimeline() {
     item.append(description);
     rows.append(item);
   }
-  timeline.replaceChildren(rows);
+  timeline.append(rows);
   if (follow) timeline.scrollTop = timeline.scrollHeight;
 }
 
@@ -693,6 +708,7 @@ function render() {
   const fileTitle = (review ? state.sessionTitle : '') || state.title || entry?.title || entry?.path || '本地 Demo';
   roomTools.update(liveState,locked);
   library.updateRooms(liveState.rooms || []);
+  library.updateRecording(liveState.phase === 'recording');
   const signature = JSON.stringify([state.entryId,entry?.path ?? '',state.title]);
   if (!archivedReport && entrySignature !== signature) {
     entrySignature = signature;
@@ -723,6 +739,8 @@ function render() {
   const start = toTime(state.startedAt);
   if (review) {
     description.textContent = start === null ? '' : new Date(start).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'});
+    if (state.recovered) description.textContent = '中断恢复 · '+description.textContent;
+    if (state.archiveWarning) description.textContent += ' · '+state.archiveWarning;
     if (state.sessionTitle) {
       const demoNames = [...new Set(events.map(e => e.demoName).filter(Boolean))];
       if (!demoNames.length && state.demos?.length) demoNames.push(...state.demos.map(d => d.alias));
@@ -858,16 +876,52 @@ function render() {
     player.suspend();
     if (!workspaceHidden) renderTimeline();
   }
-  const error = localError || (roomsOpen ? liveState.error : state.error);
+  const error = currentNotice();
   byId('notice').hidden = !error || error === dismissedError;
   byId('notice-text').textContent = error || '';
-  byId('retry').hidden = !retryAction || recording;
+  byId('retry').hidden = !retryAction || (recording && retryAction !== resyncRecording) || !(localError || state.error);
   byId('retry').disabled = locked;
   scheduleBounds();
 }
 
+function currentNotice() {
+  return localError || (roomTools.visible ? liveState.error : state.error) ||
+    (liveState.phase === 'recording' && liveState.draftWarning) || (!archivedReport && liveState.recoveryNotice) || '';
+}
+
+function resyncRecording() {
+  if (resyncRequest) return;
+  const request = resyncRequest = {};
+  api.getState().then(snapshot => {
+    if (resyncRequest === request) applyState(snapshot);
+  }).catch(() => {
+    if (resyncRequest !== request) return;
+    resyncRequest = null;
+    localError = '录制时间轴暂时无法同步，请重试。';
+    retryAction = resyncRecording;
+    render();
+  });
+}
+
 function applyState(next) {
   if (!next || !phaseLabels[next.phase]) return;
+  if (next.eventOffset !== undefined) {
+    const {eventOffset:offset,eventCount:count,events} = next;
+    const previous = liveState.events;
+    if (next.phase !== 'recording' || liveState.phase !== 'recording' || liveState.startedAt !== next.startedAt ||
+        !Number.isInteger(offset) || offset < 0 || offset > previous.length || !Array.isArray(events) ||
+        count !== offset+events.length || count < previous.length || count > 30000) {
+      resyncRecording();
+      return;
+    }
+    for (let i=0; i<events.length; i++) previous[offset+i] = events[i];
+    next = {...next,events:previous};
+  }
+  resyncRequest = null;
+  if (retryAction === resyncRecording) {
+    localError = '';
+    retryAction = null;
+  }
   const leftFullscreen = liveState.demoFullscreen && !next.demoFullscreen;
   const changed = liveState.phase !== next.phase || liveState.startedAt !== next.startedAt || liveState.entryId !== next.entryId;
   if (liveState.error !== next.error) dismissedError = '';
@@ -879,6 +933,8 @@ function applyState(next) {
     else closeRoomPage();
   }
   if (!archivedReport && changed) {
+    localError = '';
+    retryAction = null;
     exportMessage = '';
     pageIndex = 0;
     reportSignature = '';
@@ -994,6 +1050,8 @@ byId('back-to-preview').addEventListener('click', () => {
   state = archivedReport || liveState;
   if (returnTo === 'preview' || returnTo === 'home') viewingSession = false;
   exportMessage = '';
+  localError = '';
+  retryAction = null;
   reportSignature = '';
   pageIndex = 0;
   if (returnTo === 'library') setLibraryVisible(true);
@@ -1101,7 +1159,7 @@ for (const [id, format, name] of [['export-json','json','JSON'],['export-md','md
 }
 byId('retry').addEventListener('click', () => retryAction?.());
 byId('dismiss-error').addEventListener('click', () => {
-  dismissedError = localError || (roomTools.visible ? liveState.error : state.error);
+  dismissedError = currentNotice();
   render();
 });
 function turnPage(delta) {
@@ -1186,4 +1244,4 @@ if (api) {
 render();
 
 if (api?.getAppearance && api?.setAppearance) setupAppearance();
-if (api?.mobileStatus) createMobileCompanion({api,openDialog,onReport:showArchivedReport});
+if (api?.mobileStatus) createMobileCompanion({api,openDialog,onReport:showArchivedReport,canOpen:() => liveState.phase !== 'recording'});

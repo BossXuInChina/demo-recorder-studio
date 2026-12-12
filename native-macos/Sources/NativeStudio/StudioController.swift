@@ -17,6 +17,10 @@ final class StudioController: NSObject, WKNavigationDelegate, WKScriptMessageHan
     let schemes: StudioSchemes
     let qa: NativeQA?
     let ioQueue = DispatchQueue(label:"studio.archive-operations", qos:.userInitiated)
+    let journalQueue = DispatchQueue(label:"studio.recording-journal", qos:.userInitiated)
+    var journal: DesktopJournal?
+    private var recoveryNotice: String?
+    private var publishedRecording: (id:String,count:Int)?
     private let mobileContextLock = NSLock()
     private var mobileContextSnapshot = LanContext(roomId: nil, room: nil, demos: [])
     var mobile: LanBridge?
@@ -136,7 +140,18 @@ final class StudioController: NSObject, WKNavigationDelegate, WKScriptMessageHan
                 }
             )
         }
-        try? store.recoverMobileImports()
+        // Queue recovery ahead of library reads and rebuild jobs without blocking
+        // the window on a large interrupted recording.
+        ioQueue.async { [weak self,store] in
+            try? store.recoverMobileImports()
+            guard let recovered = try? store.recoverDesktopRecordings(), !recovered.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.recoveryNotice = "已找回 \(recovered.count) 场中断的访谈，共 \(recovered.values.reduce(0,+)) 步，可在会话库查看。"
+                self.publish()
+                self.deliver("library",Array(recovered.keys))
+            }
+        }
     }
 
     private func currentMobileContext() -> LanContext {
@@ -323,7 +338,26 @@ final class StudioController: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
     var full: Bool { state["demoFullscreen"] as? Bool == true }
     var snapshot: JSONObject {
-        var result = state; result["events"] = events
+        var result = state
+        result["events"] = events
+        result["recoveryNotice"] = recoveryNotice
+        return result
+    }
+    // Notifications include the previous tail because a late page description
+    // may revise the most recent switch. Explicit getState reads never advance it.
+    func notificationSnapshot() -> JSONObject {
+        guard phase == "recording", let start = state["startedAt"] as? String else {
+            publishedRecording = nil
+            return snapshot
+        }
+        defer { publishedRecording = (start,events.count) }
+        guard let prior = publishedRecording, prior.id == start, prior.count <= events.count else { return snapshot }
+        let offset = max(0,prior.count-1)
+        var result = state
+        result["eventOffset"] = offset
+        result["eventCount"] = events.count
+        result["events"] = Array(events.dropFirst(offset))
+        result["recoveryNotice"] = recoveryNotice
         return result
     }
     func refreshRooms() throws {
@@ -340,7 +374,7 @@ final class StudioController: NSObject, WKNavigationDelegate, WKScriptMessageHan
         guard !posted else { return }
         posted = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }; self.posted = false; self.deliver("state",self.snapshot)
+            guard let self else { return }; self.posted = false; self.deliver("state",self.notificationSnapshot())
         }
     }
     func deliver(_ kind: String, _ value: Any) {

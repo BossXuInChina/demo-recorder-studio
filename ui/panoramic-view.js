@@ -29,6 +29,8 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
     createPanoramicThumb,drawPanoramicSheet,encodePanoramicPng} = PanoramicSheet;
   const pngPrefix = 'data:image/png;base64,';
   const cacheLimit = 24 * 1024 * 1024;
+  const maxPreviewPixels = 16 * 1024 * 1024;
+  let anchor, bandTicket = 0, requestedBand, paintFrame;
   const sessions = new Map();
   const inset = 16;
   let report, model, cache, canvas, renderedPage;
@@ -86,6 +88,8 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
   viewport.tabIndex = 0;
   viewport.setAttribute('aria-label','全景长图，可滚动或按加号和减号缩放');
   const stage = el('div','panoramic-stage');
+  const paper = el('div','panoramic-paper');
+  stage.append(paper);
   viewport.append(stage);
   const paging = el('div','panoramic-pages');
   const prev = button('上一页','上一页',() => changePage(-1));
@@ -124,24 +128,24 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
   }
 
   function fitZoom() {
-    return Math.max(0.05,(viewport.clientWidth - inset * 2)/canvas.width);
+    return Math.max(0.05,(viewport.clientWidth - inset * 2)/width);
   }
 
   function zoomTo(value,fitWidth = false,anchor) {
     if (!canvas) return;
     fitMode = fitWidth;
     zoom = fitWidth ? value : Math.min(3,Math.max(0.1,value));
-    const rect = canvas.getBoundingClientRect();
+    const rect = paper.getBoundingClientRect();
     const view = viewport.getBoundingClientRect();
     const x = anchor?.clientX ?? view.left + viewport.clientWidth/2;
     const y = anchor?.clientY ?? view.top + viewport.clientHeight/2;
     const ratioX = Math.max(0,Math.min(1,(x-rect.left)/rect.width));
     const ratioY = Math.max(0,Math.min(1,(y-rect.top)/rect.height));
-    canvas.style.width = (canvas.width * zoom)+'px';
-    const scaled = canvas.getBoundingClientRect();
+    sizePaper();
+    const scaled = paper.getBoundingClientRect();
     viewport.scrollLeft += scaled.left + scaled.width*ratioX - x;
     viewport.scrollTop += scaled.top + scaled.height*ratioY - y;
-    viewport.classList.toggle('can-pan',viewport.scrollWidth > viewport.clientWidth);
+    scheduleBand();
     syncControls();
   }
 
@@ -149,7 +153,50 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
     if (canvas) zoomTo(fitMode ? fitZoom() : zoom,fitMode);
   }
 
+  function sizePaper() {
+    paper.style.width = width*zoom+'px';
+    paper.style.height = model.slices[page].height*zoom+'px';
+    viewport.classList.toggle('can-pan',canPan());
+  }
+
+  function canPan() {
+    return viewport.scrollWidth > viewport.clientWidth || viewport.scrollHeight > viewport.clientHeight;
+  }
+
+  // Keep the reading position in logical rows, independent of output scale
+  // and of the number of rows that fit on each exported page.
+  function rememberPosition() {
+    if (!model || !paper.style.height || !viewport.clientHeight) return;
+    const m = PanoramicSheet.pageMetrics(model,page);
+    const y = Math.max(0,viewport.scrollTop-inset)/(zoom*model.scale);
+    const row = (y-m.stepStartY)/(m.cardH+m.gap);
+    const start = model.slices[page].start;
+    anchor = {step:start + Math.max(0,Math.floor(row))*m.cols,offset:row-Math.max(0,Math.floor(row)),
+      left:viewport.scrollLeft/(zoom*width),atTop:viewport.scrollTop === 0};
+  }
+
+  function restorePosition() {
+    const target = anchor;
+    anchor = null;
+    if (target) {
+      const index = model.slices.findIndex(s => target.step >= s.start && target.step < s.end);
+      if (index >= 0) page = index;
+    }
+    if (fitMode) zoom = fitZoom();
+    sizePaper();
+    if (!target) { viewport.scrollTo(0,0); return; }
+    const m = PanoramicSheet.pageMetrics(model,page);
+    const row = Math.floor((target.step-model.slices[page].start)/m.cols)+target.offset;
+    const y = (m.stepStartY+row*(m.cardH+m.gap))*zoom*model.scale;
+    viewport.scrollTo(target.left*width*zoom,target.atTop ? 0 : inset+y);
+  }
+
   function clearCanvas() {
+    bandTicket++;
+    requestedBand = null;
+    cancelAnimationFrame(paintFrame);
+    paintFrame = 0;
+    paper.removeAttribute('style');
     if (canvas) {
       canvas.remove();
       canvas.width = canvas.height = 1;
@@ -161,6 +208,7 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
 
   function changeWidth(nextWidth) {
     if (width === nextWidth) return;
+    rememberPosition();
     zoom *= width / nextWidth;
     width = nextWidth;
     widthSelect.value = String(width);
@@ -188,11 +236,75 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
     return pending;
   }
 
-  async function makePage(layout,index,isCurrent,reader,store) {
-    const sheet = await buildPanoramicPage(layout,index,i => getThumb(reader,i,store),isCurrent);
-    if (!sheet) return null;
-    const drawn = await drawPanoramicSheet(sheet,isCurrent);
-    return drawn && {canvas:drawn,missing:sheet.rows.filter(row => !row.image).length};
+  // For tall sheets only decode the visible cards plus a scrolling margin.
+  // Coordinates are in the same logical units used by the export renderer.
+  function visibleBand() {
+    const {height,logicalHeight} = model.slices[page];
+    if (height*width <= maxPreviewPixels) return null;
+    const top = Math.max(0,viewport.scrollTop-inset)/(zoom*model.scale);
+    const bottom = Math.min(logicalHeight,top + viewport.clientHeight/(zoom*model.scale));
+    const viewHeight = Math.max(1,bottom-top);
+    const ratio = Math.min(1,Math.sqrt(maxPreviewPixels/(width*model.scale*viewHeight*2)));
+    const pixels = Math.floor(width*ratio);
+    const scale = model.scale*pixels/width;
+    const h = Math.min(Math.floor(maxPreviewPixels/pixels),Math.ceil(logicalHeight*scale));
+    const span = h/scale;
+    const margin = Math.max(0,(span-viewHeight)/5);
+    if (requestedBand?.width === pixels &&
+        (requestedBand.top === 0 || requestedBand.top + margin <= top) &&
+        (requestedBand.bottom >= logicalHeight-0.01 || requestedBand.bottom - margin >= bottom)) return requestedBand;
+    const y = Math.max(0,Math.min(logicalHeight-span,(top+bottom-span)/2));
+    return {width:pixels,height:h,top:y,bottom:y+span};
+  }
+
+  function scheduleBand() {
+    if (!active || !model || !paper.style.height || paintFrame) return;
+    paintFrame = requestAnimationFrame(() => {
+      paintFrame = 0;
+      if (active && model && paper.style.height) void paintBand();
+    });
+  }
+  viewport.addEventListener('scroll',() => {
+    if (active) rememberPosition();
+    scheduleBand();
+  },{passive:true});
+
+  async function paintBand(force = false) {
+    const band = visibleBand();
+    if (!force && band === requestedBand) return;
+    requestedBand = band;
+    const generation = ++bandTicket;
+    const isCurrent = () => active && bandTicket === generation;
+    const layout = model, store = cache, id = report.archiveId;
+    const reader = index => loadFrame(id,index);
+    try {
+      const sheet = await buildPanoramicPage(layout,page,i => getThumb(reader,i,store),isCurrent,band);
+      if (!sheet || !isCurrent()) return;
+      const drawn = await drawPanoramicSheet(sheet,isCurrent,undefined,band);
+      if (!drawn) return;
+      if (!isCurrent()) { drawn.width = drawn.height = 1; return; }
+      const previous = canvas;
+      canvas = drawn;
+      renderedPage = {canvas,band,missing:sheet.rows.filter(row => !row.image).length};
+      canvas.dataset.exportWidth = String(layout.width);
+      canvas.setAttribute('role','img');
+      canvas.setAttribute('aria-label',summary.textContent);
+      if (band) {
+        const logicalHeight = layout.slices[page].logicalHeight;
+        canvas.style.top = (100*band.top/logicalHeight)+'%';
+        canvas.style.height = (100*(band.bottom-band.top)/logicalHeight)+'%';
+      }
+      paper.replaceChildren(canvas);
+      if (previous) previous.width = previous.height = 1;
+      if (loading) status.textContent = '';
+    } catch (error) {
+      if (isCurrent()) {
+        requestedBand = undefined;
+        status.textContent = error.message || '无法生成全景预览。';
+      }
+    } finally {
+      if (isCurrent()) { loading = false; syncControls(); }
+    }
   }
 
   async function renderPage() {
@@ -214,20 +326,9 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
         page = Math.min(page,model.pages-1);
         syncControls();
       }
-      const drawn = await makePage(model,page,isCurrent,reader,store);
-      if (!drawn) return;
-      if (!isCurrent()) {
-        drawn.canvas.width = drawn.canvas.height = 1;
-        return;
-      }
-      canvas = drawn.canvas;
-      renderedPage = drawn;
-      canvas.setAttribute('role','img');
-      canvas.setAttribute('aria-label',summary.textContent);
-      stage.replaceChildren(canvas);
-      applyZoom();
-      viewport.scrollTo(0,0);
-      status.textContent = '';
+      restorePosition();
+      syncControls();
+      await paintBand(true);
     } catch (error) {
       if (isCurrent()) status.textContent = error.message || '无法生成全景预览。';
     } finally {
@@ -237,6 +338,7 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
 
   function changePage(delta) {
     if (!model || exporting || page+delta < 0 || page+delta >= model.pages) return;
+    anchor = null;
     page += delta;
     clearCanvas();
     void renderPage();
@@ -255,7 +357,7 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
     syncControls();
     try {
       // The offscreen host saves multipage exports one page at a time.
-      if (!shown || !api?.savePanoramicPng || layout.pages > 1 || Number.isInteger(current.shareOmitFrom)) {
+      if (!shown || shown.band || !api?.savePanoramicPng || layout.pages > 1 || Number.isInteger(current.shareOmitFrom)) {
         await exportInBackground();
         return;
       }
@@ -284,7 +386,7 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
     zoomTo(zoom * (event.key === '-' ? 1/1.25 : 1.25));
   });
   viewport.addEventListener('pointerdown',event => {
-    if (event.button !== 0 || event.target !== canvas || viewport.scrollWidth <= viewport.clientWidth) return;
+    if (event.button !== 0 || !paper.contains(event.target) || !canPan()) return;
     drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
     viewport.setPointerCapture(event.pointerId);
     viewport.classList.add('is-panning');
@@ -313,8 +415,9 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
       if (key !== reportKey) {
         if (id !== sessionKey) {
           page = 0;
+          anchor = null;
           fitMode = true;
-        }
+        } else rememberPosition();
         sessionKey = id;
         reportKey = key;
         report = {...nextReport,frames};
@@ -337,10 +440,12 @@ function createPanoramicView({api,root,onRebuild,onExportPanoramic}) {
     },
     suspend() {
       if (!active) return;
+      rememberPosition();
       active = false;
       loading = false;
       ticket++;
-      if (canvas) status.textContent = '';
+      clearCanvas();
+      status.textContent = '';
     },
   };
 }

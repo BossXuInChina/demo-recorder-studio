@@ -97,7 +97,12 @@ extension StudioStore {
         if try !sessionWrite(id,"session.json",encoded,exclusive:true) {
             guard try sha(StudioReport.transform("normalized",storedJSON(id,"session.json"))) == fp else { throw StudioFailure("已归档的访谈不可覆盖。") }
         }
-        let events = list(report,"events")
+        try saveCaptureEvidence(id,events:list(report,"events"),frameDiagnostics:frameDiagnostics,desktopSteps:desktopSteps)
+        _ = try sessionWrite(id,"summary.json",jsonData(summaryObject(string(draft,"title"),report,fingerprint:fp)),exclusive:true)
+        removeDesktopJournal(id)
+        try? refreshDemoNote(id)
+    }
+    func saveCaptureEvidence(_ id: String, events: [JSONObject], frameDiagnostics: [JSONObject], desktopSteps: [JSONObject]) throws {
         if !frameDiagnostics.isEmpty {
             let steps = try FrameDiagnostics.checked(frameDiagnostics,count:events.count)
             _ = try sessionWrite(id,FrameDiagnostics.filename,jsonData(["version":1,"steps":steps]),exclusive:true)
@@ -108,8 +113,6 @@ extension StudioStore {
                 _ = try sessionWrite(id,DesktopTrace.filename,jsonData(["version":1,"sessionId":id,"steps":steps]),exclusive:true)
             }
         }
-        _ = try sessionWrite(id,"summary.json",jsonData(summaryObject(string(draft,"title"),report,fingerprint:fp)),exclusive:true)
-        try? refreshDemoNote(id)
     }
     @discardableResult
     public func writeFrame(_ id: String, index: Int, data: Data, reconstructed: Bool = false) throws -> Bool {
@@ -155,14 +158,44 @@ extension StudioStore {
         }
         return (originals.union(refs).sorted(),refs.subtracting(originals).sorted())
     }
+    private func validArchiveDate(_ raw: Any?) -> Bool {
+        guard let text = raw as? String, text.utf8.count <= 48 else { return false }
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds:text.contains(".")).parse(text)) != nil
+    }
+    // Rebuild display metadata in memory only. An invalid original summary must
+    // remain available for inspection, and a draft without a summary stays hidden.
+    func readableSummary(_ id: String, report: JSONObject? = nil) throws -> JSONObject? {
+        do {
+            guard let data = try readOptional(sessionsRoot,checkedID(id)+"/summary.json",limit:16*1024) else { return nil }
+            let item = try jsonObject(data)
+            guard (try? nameLabel(string(item,"title"))) != nil, validArchiveDate(item["startedAt"]),
+                  item["endedAt"] == nil || item["endedAt"] is NSNull || validArchiveDate(item["endedAt"]),
+                  let count = jsonInteger(item["count"]), (0...30000).contains(count) else {
+                throw StudioFailure("访谈摘要无效。")
+            }
+            return item
+        } catch {
+            let encoded = try StudioReport.transform("normalized",report ?? storedJSON(id,"session.json"))
+            let normalized = try jsonObject(encoded)
+            let draft = try? storedJSON(id,"recording.json",limit:16*1024)
+            let title = (try? nameLabel(string(normalized,"sessionTitle"))) ??
+                        (try? nameLabel(string(draft ?? [:],"title"))) ?? "访谈 "+id.prefix(8)
+            var item = summaryObject(title,normalized,fingerprint:sha(encoded))
+            item["archiveWarning"] = "访谈摘要损坏，已从原报告读取信息。"
+            return item
+        }
+    }
     func summaries() throws -> [JSONObject] {
         var items = [JSONObject]()
         for name in try files.contentsOfDirectory(atPath:sessionsRoot.path) where validUUID(name) || validVersion(name) {
-            guard kind(try info(child(sessionsRoot,name))) == S_IFDIR else { continue }
-            if let bytes = try readOptional(sessionsRoot,name+"/summary.json",limit:16*1024) {
-                var item = try jsonObject(bytes)
+            guard (try? kind(info(child(sessionsRoot,name)))) == S_IFDIR else { continue }
+            do {
+                guard var item = try readableSummary(name) else { continue }
                 item["id"] = name
                 items.append(item)
+            } catch {
+                items.append(["id":name,"title":"访谈 "+name.prefix(8),"startedAt":"","count":0,"unavailable":true,
+                              "archiveWarning":"摘要和报告均无法读取，原文件已保留。"])
             }
         }
         return items
@@ -172,9 +205,25 @@ extension StudioStore {
             var r = summary
             r.removeValue(forKey:"fingerprint")
             let id = string(r,"id")
-            r["frameCount"] = try indexes(id,count:r["count"] as? Int ?? 0).frames.count
-            if let d = try readOptional(sessionsRoot,id+"/last-longshot.json",limit:1024) { r["lastLongshotExport"] = try jsonObject(d) }
-            return try r.merging(sessionInfo(id)) { _,new in new }
+            do {
+                r["frameCount"] = try indexes(id,count:r["count"] as? Int ?? 0).frames.count
+                r.merge(try sessionInfo(id)) { _,new in new }
+            } catch {
+                r["frameCount"] = 0
+                r["unavailable"] = true
+                r["archiveWarning"] = "访谈目录或关联信息无法读取，原文件已保留。"
+            }
+            do {
+                if let d = try readOptional(sessionsRoot,id+"/last-longshot.json",limit:1024) {
+                    let history = try jsonObject(d)
+                    guard validArchiveDate(history["at"]), let pages = jsonInteger(history["pages"]), pages > 0,
+                          let missing = jsonInteger(history["missing"]), missing >= 0 else { throw StudioFailure("导出记录无效。") }
+                    r["lastLongshotExport"] = history
+                }
+            } catch {
+                r["archiveWarning"] = string(r,"archiveWarning")+"长图导出记录损坏，导出时间未知。"
+            }
+            return r
         }.sorted {
             let a = string($0,"startedAt"), b = string($1,"startedAt")
             return a == b ? string($0,"id") < string($1,"id") : a > b
@@ -191,16 +240,24 @@ extension StudioStore {
         }
     }
     public func openSession(_ id: String) throws -> JSONObject {
-        let summary = try storedJSON(id,"summary.json",limit:16*1024), report = try storedJSON(id,"session.json")
+        let report = try storedJSON(id,"session.json")
+        guard let summary = try readableSummary(id,report:report) else { throw StudioFailure("访谈归档尚未完成。") }
         let count = list(report,"events").count, indexes = try indexes(id,count:count)
         var result = try sessionInfo(id)
         result["title"] = summary["title"]
+        result["recovered"] = summary["recovered"]
+        result["archiveWarning"] = summary["archiveWarning"]
         result["origin"] = summary["origin"] ?? (id.count == 36 ? "recorded":"imported")
         result["report"] = report
         result["frames"] = indexes.frames
         result["reconstructed"] = indexes.reconstructed
-        if let data = try readOptional(sessionsRoot,id+"/replay-issues.json",limit:24*mib) { result["replayIssues"] = try checkedIssues(jsonArray(data),count:count) }
-        if let data = try readOptional(sessionsRoot,id+"/pages-inferred.json",limit:24*mib) { result["pageHints"] = try jsonArray(data) }
+        if let data = try? readOptional(sessionsRoot,id+"/replay-issues.json",limit:24*mib) {
+            result["replayIssues"] = try? checkedIssues(jsonArray(data),count:count)
+        }
+        if let data = try? readOptional(sessionsRoot,id+"/pages-inferred.json",limit:24*mib),
+           let hints = try? jsonArray(data), hints.count <= 30000 {
+            result["pageHints"] = try? jsonArray(StudioReport.transform("validHints",hints))
+        }
         var mobile = false
         if let traceData = try readOptional(sessionsRoot,id+"/"+MobileTrace.filename,limit:MobileTrace.maxBytes) {
             let trace = try jsonObject(traceData)
@@ -291,34 +348,37 @@ extension StudioStore {
     }
 
     public func recoverMobileImports() throws {
-        for item in try summaries() {
-            let id = string(item, "id")
-            guard let data = try readOptional(sessionsRoot, id + "/mobile-import.json", limit: 2 * mib) else { continue }
-            let binding = try jsonObject(data)
-            try acceptMobile(id, roomId: binding["roomId"] as? String, demos: list(binding, "demos"), provenance: binding["provenance"] as? String)
-            if let markerData = try readOptional(sessionsRoot, id + "/.mobile-upgrade", limit: 512),
-               let upgrade = try? jsonObject(markerData),
-               let from = upgrade["from"] as? Int,
-               let privateDigest = upgrade["privateDigest"] as? String,
-               let traceData = try readOptional(sessionsRoot, id + "/" + MobileTrace.filename, limit: MobileTrace.maxBytes),
-               let trace = try? jsonObject(traceData),
-               MobileTrace.sampleStart(trace) == from,
-               (try? sortedDigest(trace)) == privateDigest {
-                let framesDir = child(try sessionDir(id), "frames")
-                if let names = try? files.contentsOfDirectory(atPath: framesDir.path) {
-                    for name in names where name.hasSuffix(".reconstructed.png") {
-                        if let idx = Int(name.dropLast(".reconstructed.png".count)), idx >= from {
-                            try? files.removeItem(at: child(framesDir, name))
-                        }
+        for id in try files.contentsOfDirectory(atPath:sessionsRoot.path) where validUUID(id) || validVersion(id) {
+            try? recoverMobileImport(id)
+        }
+    }
+    private func recoverMobileImport(_ id: String) throws {
+        guard let data = try readOptional(sessionsRoot, id + "/mobile-import.json", limit: 2 * mib),
+              try readableSummary(id) != nil else { return }
+        let binding = try jsonObject(data)
+        try acceptMobile(id, roomId: binding["roomId"] as? String, demos: list(binding, "demos"), provenance: binding["provenance"] as? String)
+        if let markerData = try readOptional(sessionsRoot, id + "/.mobile-upgrade", limit: 512),
+           let upgrade = try? jsonObject(markerData),
+           let from = upgrade["from"] as? Int,
+           let privateDigest = upgrade["privateDigest"] as? String,
+           let traceData = try readOptional(sessionsRoot, id + "/" + MobileTrace.filename, limit: MobileTrace.maxBytes),
+           let trace = try? jsonObject(traceData),
+           MobileTrace.sampleStart(trace) == from,
+           (try? sortedDigest(trace)) == privateDigest {
+            let framesDir = child(try sessionDir(id), "frames")
+            if let names = try? files.contentsOfDirectory(atPath: framesDir.path) {
+                for name in names where name.hasSuffix(".reconstructed.png") {
+                    if let idx = Int(name.dropLast(".reconstructed.png".count)), idx >= from {
+                        try? files.removeItem(at: child(framesDir, name))
                     }
                 }
-                try queueRebuild(id, force: true)
-                try? files.removeItem(at: child(try sessionDir(id), ".mobile-upgrade"))
             }
+            try queueRebuild(id, force: true)
+            try? files.removeItem(at: child(try sessionDir(id), ".mobile-upgrade"))
         }
     }
     public func setReplayIssues(_ id: String, issues: [JSONObject]) throws {
-        let count = try storedJSON(id,"summary.json",limit:16*1024)["count"] as? Int ?? 0
+        guard let count = try readableSummary(id)?["count"] as? Int else { throw StudioFailure("访谈归档尚未完成。") }
         _ = try sessionWrite(id,"replay-issues.json",jsonData(checkedIssues(issues,count:count)))
     }
     public func setPageHints(_ id: String, hints: [JSONObject]) throws {

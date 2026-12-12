@@ -194,8 +194,7 @@ public final class StudioStore: @unchecked Sendable {
         }
         var title: String?, roomName: String?
         if selection.count == 1 {
-            do { title = string(try storedJSON(selection[0],"summary.json",limit:16*1024),"title") }
-            catch where isMissing(error) {}
+            title = try readableSummary(selection[0])?["title"] as? String
         }
         if rooms.count == 1, let roomId = rooms.first ?? nil {
             roomName = try run("SELECT name FROM rooms WHERE id=?",[roomId]).first?["name"] as? String
@@ -594,7 +593,7 @@ public final class StudioStore: @unchecked Sendable {
         return paths.count == 1 ? paths.first.map { URL(fileURLWithPath:$0) } : nil
     }
     public func beginSession(roomId: String?, name: String, entry: JSONObject, startedAt: String,
-                             activeDemoAlias: String? = nil) throws -> (id: String, title: String) {
+                             activeDemoAlias: String? = nil) throws -> (id: String, title: String, journal: DesktopJournal) {
         let id = uid(), folder = child(sessionsRoot,id)
         var created = false
         do {
@@ -606,8 +605,9 @@ public final class StudioStore: @unchecked Sendable {
                 try ensureDirectory(child(folder,"frames"))
                 _ = try atomic(jsonData(["title":title,"startedAt":startedAt]),at:child(folder,"recording.json"))
                 try persistBinding(id,roomId:roomId,demos:[entry])
+                let journal = try startDesktopJournal(id,demoId:string(entry,"alias"))
                 try run("UPDATE rooms SET prefix=?,next=next+1 WHERE id=?",[prefix,roomId ?? "quick"])
-                return (id,title)
+                return (id,title,journal)
             }
             try? refreshDemoNote(id)
             return draft

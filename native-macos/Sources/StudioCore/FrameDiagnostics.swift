@@ -45,6 +45,9 @@ enum FrameDiagnostics {
                 }
                 let status = string(replay,"status")
                 var info: JSONObject = ["status":status]
+                if status == "reconstructed", replay["estimatedBurstTiming"] as? Bool == true {
+                    info["estimatedBurstTiming"] = true
+                }
                 if status == "blocked_upstream" {
                     guard let previous = replay["blockedByStep"] as? Int, (0..<index).contains(previous) else {
                         throw StudioFailure("补图受阻步骤编号无效。")
@@ -88,7 +91,7 @@ enum FrameDiagnostics {
             let capture = saved["capture"] as? JSONObject ?? [:]
             let status = string(capture,"status")
             var replay = saved["replay"] as? JSONObject ?? [:]
-            if references.contains(index) { replay = ["status":"reconstructed"] }
+            if references.contains(index), string(replay,"status") != "reconstructed" { replay = ["status":"reconstructed"] }
             if replay.isEmpty || (string(replay,"status") == "reconstructed" && !references.contains(index)) {
                 replay = legacyBlockers[index] ?? ["status":"not_run"]
                 if position < issues.count, let first = issues[position]["start"] as? Int, first <= index {
@@ -122,6 +125,8 @@ enum FrameDiagnostics {
         guard !reason.isEmpty else { return "" }
         let known = [
             ("输入原文|未记录的输入|私密字段|密码|隐私输入","缺少录制时的输入"),
+            ("连点重演结果未核实.*点击间隔为估算值","连点重演结果未核实（点击间隔为估算值）"),
+            ("连点重演结果未核实","连点重演结果未核实"),
             ("可操作控件|操作目标|控件","未能确认原操作控件"),
             ("滚动区域|滚动位置|滚动距离","未能核验滚动位置"),
             ("页面元素没有可独立核验","页面元素的操作结果无法核验"),
@@ -162,6 +167,9 @@ enum FrameDiagnostics {
             let status = string(step["capture"] as? JSONObject ?? [:],"status")
             let replay = step["replay"] as? JSONObject ?? [:]
             let rebuilt = string(replay,"status")
+            if rebuilt == "reconstructed", replay["estimatedBurstTiming"] as? Bool == true {
+                notes[String(index)] = "重演参考图（点击间隔为估算值）"
+            }
             guard status != "captured", rebuilt != "reconstructed" else { continue }
             let capture = terse[status] ?? terse["unknown_legacy"]!
             let reason = publicReason(string(replay,"reason"))

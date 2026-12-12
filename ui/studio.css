@@ -404,6 +404,9 @@ td .event-meta { margin-top: 3px }
 .library-table td:last-child { padding-right:2px }
 .library-table input { accent-color:var(--ink); width:15px; height:15px; vertical-align:middle }
 .library-table td.session-name { font-weight:600 }
+.session-recovered,.session-warning { font-size:12px; font-weight:500; color:#81511c }
+.session-recovered { margin-inline:6px; padding:2px 5px; border-radius:4px; background:#faf1df; white-space:nowrap }
+.session-warning { display:block; white-space:normal; line-height:1.5 }
 .session-title-link {
   display:inline; padding:0; min-height:0; border:0; border-radius:2px; background:transparent;
   font-size:14px; font-weight:600; line-height:1.45; white-space:normal; text-align:left; color:var(--ink);

@@ -11,7 +11,7 @@ final class ReplayTests: XCTestCase {
         let scripts = temp.appendingPathComponent("Scripts")
         try files.copyItem(at:package.appendingPathComponent("Resources"),to:scripts)
         let shared = package.deletingLastPathComponent().appendingPathComponent("shared")
-        for name in ["recorder-core.js","desktop-recorder.js"] {
+        for name in ["recorder-core.js","desktop-recorder.js","desktop-replay.js"] {
             try files.copyItem(at:shared.appendingPathComponent(name),to:scripts.appendingPathComponent(name))
         }
         return scripts
@@ -62,7 +62,16 @@ final class ReplayTests: XCTestCase {
         let surface = GuestOffscreenSurface(guest.webView,size:CGSize(width:390,height:500))
         defer { guest.close(); surface.close() }
         var events: [JSONObject] = [], liveFrames: [Int:Data] = [:], statuses: [Int:FrameCaptureStatus] = [:]
-        guest.onEvent = { event, _ in events.append(event); return events.count-1 }
+        var steps: [JSONObject] = []
+        guest.onEvent = { event, raw in
+            var item = event
+            item["demoKey"] = ref["id"]
+            if let raw, let step = DesktopTrace.step(events.count,event:item,version:version,raw:raw) {
+                steps.append(step)
+            }
+            events.append(item)
+            return events.count-1
+        }
         guest.onFrame = { index,png in liveFrames[index] = png }
         guest.onCaptureStatus = { index,status in statuses[index] = status }
         try await guest.load()
@@ -82,6 +91,10 @@ final class ReplayTests: XCTestCase {
         XCTAssertEqual(burst["repeatCount"] as? Int,4)
         XCTAssertGreaterThan(try XCTUnwrap(burst["burstMs"] as? Int),0)
         XCTAssertEqual(burst["result"] as? String,"连续点击 4 次 · 已选中")
+        let gaps = try XCTUnwrap(steps.last?["burstGapsMs"] as? [Int])
+        XCTAssertEqual(gaps.count,3)
+        XCTAssertEqual(gaps.reduce(0,+),burst["burstMs"] as? Int)
+        XCTAssertNil(burst["burstGapsMs"])
         XCTAssertEqual(liveFrames.keys.sorted(),[0,1,2],String(describing:statuses))
         let colors = [[32,80,176],[32,144,144],[136,32,160]]
         for (index,color) in colors.enumerated() { try assertBackground(XCTUnwrap(liveFrames[index]),color) }
@@ -89,7 +102,7 @@ final class ReplayTests: XCTestCase {
         let at = try XCTUnwrap(events.first?["at"] as? Double)
         let start = ISO8601DateFormatter().string(from:Date(timeIntervalSince1970:at/1000-1))
         let draft = try store.beginSession(roomId:nil,name:"连续点击",entry:ref,startedAt:start)
-        try store.finishSession(draft.id,report:["schemaVersion":4,"demoId":"快速点击","startedAt":start,"events":events])
+        try store.finishSession(draft.id,report:["schemaVersion":4,"demoId":"快速点击","startedAt":start,"events":events],desktopSteps:steps)
         let replay = ReplayEngine(store:store,schemes:schemes,scripts:scripts)
         let output = try await replay.rebuild([draft.id],chooseDemos:{ nil },progress:{ _ in })
         XCTAssertEqual(output?["addedFrames"] as? Int,3,String(describing:output))
@@ -97,6 +110,65 @@ final class ReplayTests: XCTestCase {
         XCTAssertEqual(saved["reconstructed"] as? [Int],[0,1,2])
         XCTAssertTrue((saved["replayIssues"] as? [JSONObject] ?? []).isEmpty)
         for (index,color) in colors.enumerated() { try assertBackground(XCTUnwrap(store.frame(draft.id,index:index)?.data),color) }
+    }
+
+    @MainActor
+    func testBurstTimingAndUnverifiedCounterDoNotProduceMisleadingFrames() async throws {
+        _ = NSApplication.shared
+        let files = FileManager.default
+        let temp = files.temporaryDirectory.appendingPathComponent("native-counter-"+UUID().uuidString)
+        try files.createDirectory(at:temp,withIntermediateDirectories:false)
+        defer { try? files.removeItem(at:temp) }
+        let scripts = try resources(in:temp)
+        let demo = temp.appendingPathComponent("index.html")
+        try Data("""
+            <!doctype html><title>计数</title><button style="width:180px;height:120px" aria-expanded="false">Add</button>
+            <script>
+              let hits=0, doubles=0, last=-1000;
+              const button=document.querySelector("button");
+              button.ondblclick=()=>doubles++;
+              button.onclick=()=>{
+                const now=performance.now();
+                if (now-last<110) return;
+                last=now;
+                ++hits;
+                button.setAttribute('aria-expanded',String(hits===4 && doubles===1));
+                if (hits===8 && doubles===1) document.documentElement.style.background='#208050';
+              };
+            </script>
+            """.utf8).write(to:demo)
+        let store = try StudioStore(root:temp.appendingPathComponent("profile"))
+        let ref = try XCTUnwrap(try store.importDemos([demo]).first)
+        let version = try XCTUnwrap(ref["versionId"] as? String), key = try XCTUnwrap(ref["id"] as? String)
+        let start = "2026-12-01T00:00:00.000Z"
+        let draft = try store.beginSession(roomId:nil,name:"连点交互",entry:ref,startedAt:start)
+        let results = ["连续点击 4 次 · 已展开","连续点击 4 次 · 已收起","连续点击 4 次","连续点击 4 次 · 已收起"]
+        let events: [JSONObject] = results.enumerated().map { index,result in
+            ["type":"activate","via":"mouse","view":"演示页面","viewportW":390,"viewportH":500,"demoKey":key,
+             "at":1764547200000+index*800,"target":"按钮","x":65,"y":40,"repeatCount":4,"burstMs":540,"result":result]
+        }
+        let raw: JSONObject = ["burstGapsMs":[150,170,220],"burstDoubleClicks":[2]]
+        let step = try XCTUnwrap(DesktopTrace.step(0,event:events[0],version:version,raw:raw))
+        let report: JSONObject = ["schemaVersion":4,"demoId":"计数","startedAt":start,"events":events]
+        try store.finishSession(draft.id,report:report,desktopSteps:[step])
+        let schemes = StudioSchemes(store:store,resources:temp)
+        let engine = ReplayEngine(store:store,schemes:schemes,scripts:scripts)
+        let result = try await engine.rebuild([draft.id],chooseDemos:{ nil },progress:{ _ in })
+        XCTAssertEqual(result?["addedFrames"] as? Int,2,String(describing:result))
+        XCTAssertEqual(result?["unavailable"] as? Int,2)
+        let saved = try store.openSession(draft.id)
+        XCTAssertEqual(saved["reconstructed"] as? [Int],[0,1])
+        try assertBackground(XCTUnwrap(store.frame(draft.id,index:1)?.data),[32,128,80])
+        let diagnostics = try XCTUnwrap(saved["frameDiagnostics"] as? [JSONObject])
+        let replay = diagnostics.compactMap { $0["replay"] as? JSONObject }
+        XCTAssertEqual(replay.count,4)
+        XCTAssertNil(replay[0]["estimatedBurstTiming"])
+        XCTAssertEqual(replay[1]["estimatedBurstTiming"] as? Bool,true)
+        XCTAssertEqual(replay[2]["status"] as? String,"step_unreproducible")
+        XCTAssertTrue((replay[2]["reason"] as? String)?.contains("连点重演结果未核实") == true)
+        XCTAssertEqual(replay[3]["blockedByStep"] as? Int,2)
+        XCTAssertNil(try store.frame(draft.id,index:2))
+        XCTAssertNil(try store.frame(draft.id,index:3))
     }
 
     @MainActor

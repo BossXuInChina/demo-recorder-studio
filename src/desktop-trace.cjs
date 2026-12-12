@@ -1,5 +1,6 @@
 'use strict';
 
+const {burstEvidence} = require('../shared/desktop-replay.js').createDesktopReplay();
 const desktopTraceName = 'desktop-trace.json';
 const maxDesktopTraceBytes = 32 * 1024 * 1024;
 const types = new Set(['activate','input','scroll','keydown']);
@@ -63,9 +64,10 @@ function collectDesktopStep(index,event,versionId,raw) {
       typeof event.demoKey !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(event.demoKey)) return null;
   const target = anchor(raw.anchor);
   const scrollAnchor = event.type === 'scroll' && event.target === '滚动区域' ? scroller(raw.scrollAnchor) : null;
-  if (!target && !scrollAnchor) return null;
+  const burst = burstEvidence(event,raw);
+  if (!target && !scrollAnchor && !burst) return null;
   return {index,at:event.at,type:event.type,demoKey:event.demoKey,versionId,
-    ...(target ? {anchor:target} : {}),...(scrollAnchor ? {scrollAnchor} : {})};
+    ...(target ? {anchor:target} : {}),...(scrollAnchor ? {scrollAnchor} : {}),...burst};
 }
 
 function desktopTrace(id,report,steps) {

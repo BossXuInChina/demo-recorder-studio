@@ -23,7 +23,7 @@ test('Chromium 重演用无标注控件指纹和独立滚动容器，拒绝等�
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const app = await launchHidden(root);
   const create=async html=>app.evaluate(async ({BrowserWindow},html)=>{
-    const window=new BrowserWindow({width:390,height:500,useContentSize:true,show:false,webPreferences:{offscreen:true}});
+    const window=new BrowserWindow({width:390,height:500,useContentSize:true,show:false,webPreferences:{offscreen:true,backgroundThrottling:false}});
     await window.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
     window.webContents.enableDeviceEmulation({screenPosition:'desktop',screenSize:{width:390,height:500},
       viewPosition:{x:0,y:0},viewSize:{width:390,height:500},deviceScaleFactor:1,scale:1});
@@ -77,6 +77,28 @@ test('Chromium 重演用无标注控件指纹和独立滚动容器，拒绝等�
     assert.deepEqual(anchor.attrs,{});
     assert.deepEqual([anchor.rx,anchor.ry],[.225,.208]);
     const step={versionId,anchor};
+    const counter=html('<main>'+button()+'</main>').replace(controls,`<script>
+      let last=-1000;
+      document.querySelector('button').onclick=event=>{
+        const now=performance.now();
+        if (now-last<110) return;
+        last=now;
+        document.body.dataset.clicks=Number(document.body.dataset.clicks||0)+1;
+        if (document.body.dataset.clicks==='4') event.target.setAttribute('aria-expanded','true');
+      }
+    </script>`);
+    const burst={...event,repeatCount:4,burstMs:540,result:'连续点击 4 次'};
+    const measured={...step,burstGapsMs:[150,170,220]};
+    const unverified=await replay(counter,burst,measured);
+    assert.equal(unverified.state.clicks,4);
+    assert.deepEqual(unverified.writes,[]);
+    assert.equal(unverified.result.addedFrames,0);
+    assert.equal(unverified.result.unavailable,1);
+    assert.match(unverified.result.reason,/连点重演结果未核实/);
+    assert.doesNotMatch(unverified.result.reason,/估算/);
+    const verified=await replay(counter,{...burst,result:'连续点击 4 次 · 已展开'},measured);
+    assert.equal(verified.state.clicks,4);
+    assert.deepEqual(verified.writes,[0]);
     for (const fixture of [
       html('<main class="moved">'+button()+'</main>'),
       html('<main class="moved"></main><script>setTimeout(()=>document.querySelector("main").innerHTML='+JSON.stringify(button())+',150)</script>'),
@@ -136,18 +158,25 @@ test('私有桌面轨迹只读独立 sidecar，版本、会话及原始步号对
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const archive=createArchive(path.join(root,'sessions'),createWorkspaces(path.join(root,'rooms')));
   const id=await archive.create({title:'私有轨迹',startedAt:1000});
-  const event={...base,demoKey};
+  const event={...base,demoKey,repeatCount:4,burstMs:540};
   const report={schemaVersion:4,demoId:entry.title,startedAt:1000,events:[event]};
   const witness={tag:'button',role:'',type:'',attrs:{id:'PRIVATE-LOCATOR-SIGNAL'},text:'确定',path:'button:1',rect:[0,0,80,24],rx:.25,ry:.5,
     inputValue:'PRIVATE-INPUT',documentPath:'/Users/private'};
-  const step=collectDesktopStep(0,event,versionId,{anchor:witness,inputValue:'PRIVATE-INPUT'});
+  const step=collectDesktopStep(0,event,versionId,{anchor:witness,inputValue:'PRIVATE-INPUT',
+    burstGapsMs:[150,170,220],burstDoubleClicks:[2,4]});
   assert.ok(step);
   assert.equal(collectDesktopStep(0,event,'bad-version',{anchor:witness}),null);
   await archive.finish(id,report,{desktopSteps:[step],frameDiagnostics:[{index:0,capture:{status:'interrupted'}}]});
   const saved=await archive.open(id);
-  assert.doesNotMatch(JSON.stringify(saved),/desktopTrace|PRIVATE-LOCATOR-SIGNAL/);
+  assert.doesNotMatch(JSON.stringify(saved),/desktopTrace|PRIVATE-LOCATOR-SIGNAL|burstGapsMs|burstDoubleClicks/);
   const loaded=await archive.desktopReplayTrace(id,saved.report);
   assert.equal(loaded.steps[0].anchor.attrs.id,'PRIVATE-LOCATOR-SIGNAL');
+  assert.deepEqual(loaded.steps[0].burstGapsMs,[150,170,220]);
+  assert.deepEqual(loaded.steps[0].burstDoubleClicks,[2,4]);
+  for (const burstGapsMs of [[1,539],[451,89,0],[150.5,169.5,220],[150,170,221],[-1,221,320],[true,219,320]]) {
+    assert.equal(collectDesktopStep(0,event,versionId,{burstGapsMs}),null);
+    assert.ok(collectDesktopStep(0,event,versionId,{anchor:witness,burstGapsMs}).anchor);
+  }
   assert.doesNotMatch(JSON.stringify(loaded),/PRIVATE-INPUT|documentPath/);
   assert.equal(await archive.desktopReplayTrace(id,{...saved.report,events:[{...event,at:1001}]}),null);
   assert.equal(await archive.desktopReplayTrace(id,{...saved.report,events:[{...event,demoKey:'other'}]}),null);
@@ -155,7 +184,7 @@ test('私有桌面轨迹只读独立 sidecar，版本、会话及原始步号对
   assert.equal((await archive.exportFolders([id],published)).exported,1);
   for (const member of await fs.readdir(published,{recursive:true})) {
     assert.doesNotMatch(member,/desktop-trace/);
-    if (member.endsWith('.json')) assert.doesNotMatch(await fs.readFile(path.join(published,member),'utf8'),/PRIVATE-LOCATOR-SIGNAL|PRIVATE-INPUT|scrollAnchor/);
+    if (member.endsWith('.json')) assert.doesNotMatch(await fs.readFile(path.join(published,member),'utf8'),/PRIVATE-LOCATOR-SIGNAL|PRIVATE-INPUT|scrollAnchor|burstGapsMs|burstDoubleClicks/);
   }
   assert.match(toMarkdown(saved.report,saved),/快速连操打断/);
   assert.doesNotMatch(toMarkdown(saved.report,saved),/PRIVATE-LOCATOR-SIGNAL|PRIVATE-INPUT|desktop-trace/);
