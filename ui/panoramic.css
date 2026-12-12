@@ -1,0 +1,36 @@
+#panoramic-view {
+  flex:1; min-width:0; min-height:0; display:flex; flex-direction:column;
+  gap:9px; padding:12px 0 3px; overflow:hidden;
+}
+.panoramic-bar,.panoramic-tools,.panoramic-pages {
+  display:flex; align-items:center; gap:5px; white-space:nowrap;
+}
+.panoramic-bar { justify-content:space-between; gap:8px; }
+.panoramic-summary {
+  min-width:0; overflow:hidden; text-overflow:ellipsis;
+  font-size:13px; font-weight:600; color:var(--ink);
+}
+.panoramic-tools { flex:none; }
+.panoramic-tools button,.panoramic-pages button { min-height:30px; padding:4px 9px; font-size:12px; }
+.panoramic-width {
+  width:146px; height:30px; padding:0 22px 0 8px; font-size:12px;
+  background-position:right 5px center; background-size:13px 13px;
+}
+.panoramic-tools button[aria-pressed=true] { background:var(--surface-elevated); border-color:var(--line); }
+.panoramic-zoom,.panoramic-pages span { min-width:40px; text-align:center; font:11px/1.5 var(--mono); color:var(--muted); }
+.panoramic-viewport {
+  flex:1; min-height:0; overflow:auto; scrollbar-gutter:stable; overscroll-behavior:contain;
+  background:var(--surface-well); border:1px solid rgba(34,35,31,0.07); border-radius:var(--radius-lg);
+}
+.panoramic-viewport.can-pan { cursor:grab; }
+.panoramic-viewport.is-panning { cursor:grabbing; user-select:none; }
+.panoramic-stage { width:max-content; min-width:100%; padding:16px; }
+.panoramic-stage canvas { display:block; height:auto; margin-inline:auto; box-shadow:0 1px 3px #22231f33,0 5px 16px #22231f1a; }
+.panoramic-pages { justify-content:center; }
+.panoramic-status { color:var(--muted); font-size:12px; }
+.panoramic-status:empty { display:none; }
+
+@media (max-width:1100px) {
+  .panoramic-tools,.flow-map-tools { gap:4px; }
+  .panoramic-tools button,.flow-map-tools button { padding-inline:6px; }
+}

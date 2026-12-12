@@ -1,0 +1,34 @@
+{
+  "files": [
+    {
+      "name": "demo-discovery.js",
+      "size": 3831,
+      "sha256": "6f5504d2eda8b804908c724bd178451e4894d3562797308f20126424bf18e32e"
+    },
+    {
+      "name": "demo-mime.json",
+      "size": 688,
+      "sha256": "45030cbabe5f9300e04ba5d1542d058186f3744e2d6d595215c2ee38b8fc05ec"
+    },
+    {
+      "name": "harmony-bridge.js",
+      "size": 3668,
+      "sha256": "1762c7ebab203018c3387d985d1d123df8bc716d76b73609370e7687d2c6d31f"
+    },
+    {
+      "name": "html-admission.js",
+      "size": 126408,
+      "sha256": "fc3734b3fe9b36494fd9ad820ea7efe5796060ef22871ee7514391e5ebd87453"
+    },
+    {
+      "name": "recorder-core.js",
+      "size": 38663,
+      "sha256": "1e77c00e862d4b40ca54da7a490cdcc55d0e563d182f10a53800ce27df153471"
+    },
+    {
+      "name": "session-format.js",
+      "size": 1640,
+      "sha256": "dfa65f134fa131b1d6f2cc15cc82711d76b8439ac52079922bd705ad8427c0b0"
+    }
+  ]
+}

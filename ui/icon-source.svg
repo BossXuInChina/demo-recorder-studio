@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tileBg" x1="180" y1="100" x2="844" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c2e28"/>
+      <stop offset="48%" stop-color="#1f201c"/>
+      <stop offset="100%" stop-color="#161714"/>
+    </linearGradient>
+    <linearGradient id="tileRim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f7f6f1" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f7f6f1" stop-opacity="0.04"/>
+    </linearGradient>
+    <filter id="tileShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#0d0e0c" flood-opacity="0.34"/>
+    </filter>
+    <!-- Crisp architectural pointer arrow centered around origin -->
+    <g id="arrow-wire">
+      <path d="M 0 -106 L 76 62 L 19 42 L 19 106 L -19 106 L -19 42 L -76 62 Z"
+            fill="#1f201c" fill-opacity="0.55" stroke="#f7f6f1" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+    <g id="arrow-solid">
+      <path d="M 0 -108 L 78 64 L 20 43 L 20 106 L -20 106 L -20 43 L -78 64 Z"
+            fill="#f7f6f1" stroke="#1e1f1b" stroke-width="14" stroke-linejoin="round" paint-order="stroke fill"/>
+    </g>
+  </defs>
+
+  <!-- Apple macOS HIG Squircle Container (824x824 centered in 1024x1024) -->
+  <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#tileBg)" filter="url(#tileShadow)"/>
+  <rect x="102" y="102" width="820" height="820" rx="186" fill="none" stroke="url(#tileRim)" stroke-width="4"/>
+
+  <!-- Bold centered core: subtle apex capture ripple + 3 fading echoes + large solid warm-ivory pointer -->
+  <g>
+    <!-- Delicate capture ripple at the apex tip -->
+    <circle cx="670" cy="316" r="146" fill="none" stroke="#f7f6f1" stroke-opacity="0.11" stroke-width="7"/>
+    <circle cx="670" cy="316" r="92" fill="none" stroke="#f7f6f1" stroke-opacity="0.21" stroke-width="7"/>
+
+    <!-- 3 crisp graduated fading wireframe echoes along the upward sweep -->
+    <g transform="translate(362 674) rotate(50) scale(1.12)" opacity="0.22"><use href="#arrow-wire"/></g>
+    <g transform="translate(464 606) rotate(38) scale(1.24)" opacity="0.46"><use href="#arrow-wire"/></g>
+    <g transform="translate(550 518) rotate(30) scale(1.36)" opacity="0.72"><use href="#arrow-wire"/></g>
+
+    <!-- Lead Solid Warm-Paper Pointer -->
+    <g transform="translate(622 418) rotate(24) scale(1.48)">
+      <use href="#arrow-solid"/>
+    </g>
+  </g>
+</svg>

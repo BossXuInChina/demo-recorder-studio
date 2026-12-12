@@ -1,0 +1,7 @@
+# Identical line endings are required for the shared Harmony resource digests.
+* text=auto eol=lf
+*.icns binary
+*.png binary
+*.woff2 binary
+src/vendor/** linguist-vendored=true
+native-harmony/entry/src/main/resources/rawfile/studio/** linguist-generated=true

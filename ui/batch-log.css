@@ -1,0 +1,12 @@
+#library-batch { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+#library-batch summary { cursor: pointer; padding: 4px 0; font-weight: 600; color: var(--ink); }
+#library-batch summary:focus-visible { outline-offset: -2px; }
+#library-batch-rows { list-style: none; max-height: min(24vh, 220px); overflow: auto; padding: 0; margin-top: 4px; }
+#library-batch-rows li { display: grid; grid-template-columns: minmax(130px, 28%) 1fr; gap: 12px; border-top: 1px solid var(--line); padding: 6px 1px; overflow-wrap: anywhere; }
+.batch-result { display: block; color: var(--muted); line-height: 1.5; }
+.batch-result[data-state=done] { color: #2b5434; }
+.batch-result[data-state=running] { color: var(--blue); }
+.batch-result[data-state=partial] { color: #88500b; }
+.batch-result[data-state=failed] { color: var(--red); }
+#library-batch-pager { padding: 4px 0; }
+.library-export-history { display: block; font-size: 12px; line-height: 1.45; font-weight: 400; color: var(--muted); }

@@ -1,0 +1,15 @@
+#open-mobile{white-space:nowrap}#mobile-online{height:7px;width:7px;flex:none;border-radius:50%;background:#51755a}
+#mobile-companion-dialog{width:min(810px,calc(100vw - 66px));max-height:calc(100vh - 60px);margin:auto;padding:26px;border-radius:24px;color:#22231f}
+.mobile-heading,.mobile-section-heading,.mobile-controls{display:flex;align-items:center;gap:9px}.mobile-heading,.mobile-section-heading{justify-content:space-between}
+.mobile-heading{margin-bottom:19px}.mobile-heading h2{margin:0;font-size:25px;letter-spacing:-1px}
+.mobile-columns{display:grid;grid-template-columns:minmax(235px,.85fr) minmax(0,1.15fr);gap:14px;align-items:start}.mobile-columns>section{background:#fff;border-radius:17px;padding:17px}
+.mobile-columns h3{margin:0;font-size:16px}.mobile-columns p,.mobile-columns small,#mobile-count,#mobile-feedback{font-size:12px;color:#66665e;line-height:1.6}
+#mobile-pair{display:grid;justify-items:center;margin-top:14px}#mobile-pair[hidden]{display:none}#mobile-qr{width:180px;height:180px}
+.mobile-privacy{display:flex;align-items:flex-start;gap:7px;font-size:13px;margin-top:18px}.mobile-privacy input{margin-top:4px;accent-color:#42483a}.mobile-privacy small{display:block}
+.mobile-tip{margin-bottom:0}.mobile-device{background:#f6f5f0;border-radius:14px;margin-top:13px;padding:14px}.mobile-device select,#mobile-address{width:100%;margin:6px 0}
+.mobile-recent{padding-left:24px;font-size:12px;color:#606058}.mobile-controls{flex-wrap:wrap;margin-top:8px}
+.mobile-controls button,#mobile-power{border:0;background:#eae9e1;border-radius:9px;font-size:12px;padding:7px 10px}.mobile-controls button:first-child:enabled,#mobile-power{background:#282923;color:#fff}
+#mobile-feedback:empty{display:none}
+.mobile-device .mobile-section-heading strong{margin-right:auto}
+.mobile-device .mobile-remove{border:0;background:transparent;color:#68665d;padding:4px 6px;font-size:12px}
+.mobile-remove:hover:enabled{color:#823d31;background:#ebe6de}.mobile-remove:disabled{opacity:.45}

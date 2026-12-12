@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f5f0"><title>手机录制 · 原型行为分析</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiMyMjIzMWYiLz48ZyBmaWxsPSIjZmZmIj48cGF0aCBkPSJtMTMgMzEgMTUtNi0zIDE2LTQtNS00IDUtMy0zIDQtNXoiIG9wYWNpdHk9Ii4zOCIvPjxwYXRoIGQ9Im0yMyAyNSAxOC03LTQgMjItNS03LTYgOC00LTMgNi04eiIgb3BhY2l0eT0iLjY1Ii8+PHBhdGggZD0ibTMxIDIwIDIyLTgtNSAyOS02LTktOCAxMS01LTQgOC0xMnoiLz48L2c+PC9zdmc+Cg=="><link rel="apple-touch-icon" sizes="180x180" href="/touch-icon.png"><link rel="stylesheet" href="/companion.css">
+<script defer src="/shared/recorder-core.js"></script><script defer src="/wal.js"></script><script defer src="/session-format.js"></script>
+<script defer src="/session-zip.js"></script><script defer src="/companion.js"></script></head>
+<body><main id="prep">
+<header><div class="brand"><img src="/icon.svg" width="32" height="32" alt="">原型行为分析</div><span id="connection" role="status">连接中</span></header>
+<h1>手机录制</h1><p id="room">正在读取 Mac 作战室…</p>
+<section class="sheet">
+<label for="demos">录制原型</label><select id="demos" aria-label="录制原型"></select>
+<p id="demo-guide" role="status" hidden>请先在电脑端导入或拖入 Demo，手机将自动同步列表。</p>
+<label for="title">访谈名称</label><input id="title" maxlength="240" autocomplete="off">
+<button id="start" class="primary" disabled>开始录制并交给受访者</button>
+</section>
+<details><summary>添加到主屏幕，全屏录制</summary><p>iPhone 或 iPad 在 Safari 的分享菜单中选择「添加到主屏幕」。鸿蒙和 Android 浏览器可在菜单中选择「添加到桌面」。打开桌面图标后开始访谈。</p></details>
+<section id="queue" hidden><h2>本机待回传</h2><div id="pending"></div></section>
+<p id="message" role="status"></p></main>
+<section id="stage" hidden aria-label="录制中的原型"><button id="dot" aria-label="录制中，长按打开研究员操作" title="长按打开研究员操作"></button></section>
+<dialog id="drawer"><h2>研究员操作</h2><p id="progress"></p><select id="switch-demo" aria-label="切换原型"></select><button id="switch">切换 Demo</button>
+<button id="finish" class="primary">结束并回传</button><button id="next">结束并开始下一位</button><button id="continue">继续录制</button><p id="drawer-status" role="status"></p></dialog>
+</body></html>

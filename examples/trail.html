@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>山行手册</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f3f3eb; color:#193e36; font:16px/1.6 system-ui,sans-serif }
+main { max-width:660px; margin:auto; padding:clamp(18px,5vw,42px) }
+header,section,footer { display:flex; align-items:center; justify-content:space-between; gap:12px }
+header { font-size:15px; font-weight:700; letter-spacing:2px }
+small { font:12px/1.4 ui-monospace,monospace; letter-spacing:1px }
+svg { width:100%; margin:26px 0; display:block; border-radius:16px }
+h1 { margin:4px 0; font-size:clamp(28px,5vw,40px); letter-spacing:-1px; line-height:1.32 }
+p { margin:8px 0 22px; color:#506859 }
+section { border-block:1px solid #cdd5ca; padding:16px 0; margin-bottom:24px }
+strong { display:block; font-size:21px; font-weight:600 }
+button { font:inherit; font-weight:600; background:#174d40; color:white; border:0; border-radius:28px; padding:11px 22px; cursor:pointer }
+button.secondary[aria-pressed=true] { background:#ffdfab; border-color:#ffdfab }
+button:focus-visible { outline:3px solid #e69252; outline-offset:4px }
+button:hover { background:#266553 }
+button.secondary { background:transparent; color:#174d40; border:1px solid #92a89b }
+[hidden] { display:none }
+</style>
+<main>
+  <header>△ 山行手册 <small>TRAIL NOTES / 01</small></header>
+  <svg viewBox="0 0 600 238" role="img" aria-label="层叠的山岭和日出">
+    <rect width="600" height="238" fill="#d2e6df"/>
+    <circle cx="412" cy="93" r="54" fill="#ef924b"/>
+    <path fill="#96bab0" d="M0 92L91 36L208 119L292 68L414 138L531 73L600 125V238H0Z"/>
+    <path fill="#548b7d" d="M0 145L120 89L223 150L330 93L472 162L600 94V238H0Z"/>
+    <path fill="#245b50" d="M0 133L111 169L235 148L398 205L534 147L600 168V238H0Z"/>
+    <path fill="#133c34" d="M0 202Q194 157 312 198T600 182V238H0Z"/>
+    <path fill="none" stroke="#fff6c7" stroke-dasharray="5 6" stroke-width="3" d="M105 238Q184 204 272 216T327 191Q280 177 329 160T396 148"/>
+    <circle cx="396" cy="148" r="5" fill="#fff6c7"/>
+  </svg>
+  <div data-recorder-view="发现">
+    <small>周末精选</small><h1>沿山脊去看日出</h1>
+    <p>从林间小径到开阔的山顶，选一条适合清晨出发的路线。</p>
+    <footer><button id="favorite" class="secondary" data-recorder-label="收藏路线" aria-pressed="false">☆ 收藏</button><button id="detail" data-recorder-label="查看路线">查看路线</button></footer>
+  </div>
+  <div data-recorder-view="路线详情" hidden>
+    <small>步道 01</small><h1>松林环线</h1><p>林间入口 → 观景台 → 溪畔小径</p>
+    <section><span>距离<strong>6.4 km</strong></span><span>爬升<strong>280 m</strong></span><span>用时<strong>2 小时</strong></span></section>
+    <footer><button id="back" class="secondary" data-recorder-label="返回发现">返回</button>
+      <button id="save" data-recorder-label="加入行程">加入行程</button></footer>
+  </div>
+  <div data-recorder-view="我的行程" hidden>
+    <small>已加入行程</small><h1>松林环线</h1><p>行程已保存在本次预览中。刷新页面即可重新开始。</p>
+    <button id="home" data-recorder-label="继续探索">继续探索</button>
+  </div>
+</main>
+<script>
+const screens = document.querySelectorAll('[data-recorder-view]');
+function show(index) {
+  screens.forEach((screen, i) => { screen.hidden = i !== index; });
+  window.scrollTo(0, 0);
+}
+const favorite = document.getElementById('favorite');
+favorite.onclick = () => {
+  const active = favorite.getAttribute('aria-pressed') !== 'true';
+  favorite.setAttribute('aria-pressed', String(active));
+  favorite.textContent = active ? '★ 已收藏' : '☆ 收藏';
+};
+document.getElementById('detail').onclick = () => show(1);
+document.getElementById('save').onclick = () => show(2);
+document.getElementById('back').onclick = document.getElementById('home').onclick = () => show(0);
+</script>
+</html>

@@ -1,0 +1,44 @@
+# Local dependencies, IDE metadata and builds
+node_modules/
+dist/
+.artifacts/
+.build/
+.swiftpm/
+.hvigor/
+oh_modules/
+build/
+.idea/
+.vscode/
+.DS_Store
+local.properties
+*.log
+
+# Private sessions, imports and local reports
+reports/
+recordings/
+sessions/
+workspaces/
+*.drsession
+*.sqlite*
+*.db
+*.zip
+*.mp4
+*.webm
+*.mov
+*.hap
+*.app/
+
+# Never commit developer credentials or generated signing settings
+.env
+.env.*
+*.cer
+*.crt
+*.pem
+*.p12
+*.pfx
+*.p7b
+*.jks
+*.keystore
+*.key
+*.mobileprovision
+native-harmony/build-profile.json5

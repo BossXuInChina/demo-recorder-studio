@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; img-src 'self' data:">
+  <title>原型行为分析</title>
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="rooms.css">
+  <link rel="stylesheet" href="flow.css">
+  <link rel="stylesheet" href="panoramic.css">
+  <link rel="stylesheet" href="step-gallery.css">
+  <script defer src="step-timing.js"></script>
+  <script defer src="flow-map.js"></script>
+  <script defer src="room-tools.js"></script>
+  <script defer src="step-media.js"></script>
+  <script defer src="panoramic-sheet.js"></script>
+  <script defer src="panoramic-view.js"></script>
+  <script defer src="step-gallery.js"></script>
+  <script defer src="step-player.js"></script>
+  <link rel="stylesheet" href="batch-log.css">
+  <script defer src="batch-log.js"></script>
+  <script defer src="session-library.js"></script>
+  <script defer src="gesture-hero.js"></script>
+  <link rel="stylesheet" href="mobile-companion.css">
+  <script defer src="mobile-companion.js"></script>
+  <script defer src="studio.js"></script>
+</head>
+<body data-phase="empty">
+  <svg class="symbol-sheet" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+      <symbol id="i-frame" viewBox="0 0 24 24">
+        <path d="M9.6 10.6 11.4 17l-2-.9-1.8 2.2-1.4-1.1 1.8-2.2-2.2-.4Z" opacity=".28" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M13.2 8.2 14.8 16l-2.2-1.1-1.9 2.6-1.5-1.1 1.9-2.6-2.4-.5Z" opacity=".55" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M18.6 4.4 17.7 16l-3.1-2.1-2.5 3.6-2-1.4 2.5-3.6-3.6-.8Z" fill="currentColor" stroke="none"/>
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9z"/><path d="M13 3v6h6m-9 4-2 2 2 2m4-4 2 2-2 2"/></symbol>
+      <symbol id="i-rooms" viewBox="0 0 24 24"><path d="M9 4h11a1 1 0 0 1 1 1v11M6 7h11a1 1 0 0 1 1 1v11M3 10h12v11H3z"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 9V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 1h18"/></symbol>
+      <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+      <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18.5h4"/></symbol>
+      <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+      <symbol id="i-report" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5m-10 7h2m-2-4h6m-6 7h6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-log" viewBox="0 0 24 24"><circle cx="5" cy="6" r="1.5"/><path d="M10 6h10M5 8v6"/><circle cx="5" cy="17" r="1.5"/><path d="M10 17h10"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+      <symbol id="i-sidebar-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14.5 4v16"/></symbol>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="appbar">
+    <div class="identity">
+      <button id="brand-home" class="brand-home" type="button" title="返回首页" aria-label="原型行为分析，返回首页">
+        <span class="brand-mark"><svg aria-hidden="true"><use href="#i-frame"/></svg></span>
+        <h1>原型行为分析</h1>
+      </button>
+      <span id="section-name" hidden></span>
+    </div>
+    <div class="header-actions">
+      <div id="job-pill" class="job-pill" hidden><span id="job-status" role="status"></span><button id="job-open" class="quiet-button" hidden>查看</button><button id="job-dismiss" class="quiet-button icon-dismiss" aria-label="关闭任务提示" hidden><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <button id="manage-rooms" class="header-button" aria-controls="rooms-view" aria-expanded="false" title="作战室管理" hidden><svg aria-hidden="true"><use href="#i-rooms"/></svg><span>作战室</span></button>
+      <button id="open-mobile" class="header-button" aria-haspopup="dialog" aria-controls="mobile-companion-dialog" hidden><svg aria-hidden="true"><use href="#i-mobile"/></svg>手机录制<span id="mobile-online" hidden></span></button>
+      <button id="open-library" class="header-button" aria-controls="library-view" aria-expanded="false"><svg aria-hidden="true"><use href="#i-folder"/></svg><span>会话库</span></button>
+      <button id="open-report" class="header-button"><svg aria-hidden="true"><use href="#i-report"/></svg>打开报告</button>
+      <button id="open-appearance" class="header-button quiet-button" type="button" aria-label="主题与外观" title="主题与外观" aria-haspopup="dialog" aria-controls="appearance-dialog" hidden><svg aria-hidden="true"><use href="#i-sliders"/></svg></button>
+    </div>
+  </header>
+
+  <dialog id="appearance-dialog" class="room-dialog" aria-labelledby="appearance-heading" aria-describedby="appearance-description">
+    <div class="room-dialog-head"><div><h2 id="appearance-heading">主题与外观</h2>
+      <p id="appearance-description">调整窗口材质与背景折射效果，原型画面和导出长图保持原色。</p></div>
+      <button id="appearance-close" class="dialog-close" aria-label="关闭主题与外观"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="material-options" role="radiogroup" aria-label="窗口材质">
+      <label class="material-card">
+        <span class="material-sample sample-paper" aria-hidden="true"></span>
+        <strong>暖纸</strong><span class="material-description">经典不透明暖石纸面，专注阅读，零透明开销</span>
+        <input type="radio" name="theme" value="paper" aria-label="暖纸" checked>
+      </label>
+      <label class="material-card">
+        <span class="material-sample sample-frosted" aria-hidden="true"></span>
+        <strong>磨砂毛玻璃</strong><span class="material-description">柔和穿透桌面壁纸与背景层次，保持高对比易读</span>
+        <input type="radio" name="theme" value="frosted" aria-label="磨砂毛玻璃">
+      </label>
+      <label class="material-card">
+        <span class="material-sample sample-glass" aria-hidden="true"></span>
+        <strong>液态折射</strong><span class="material-description">macOS 原生光学玻璃折射与高光质感</span>
+        <input type="radio" name="theme" value="glass" aria-label="液态折射">
+      </label>
+    </div>
+    <div id="appearance-intensity">
+      <strong id="intensity-heading">折射强度</strong>
+      <div class="intensity-options" role="radiogroup" aria-labelledby="intensity-heading">
+        <label><input type="radio" name="intensity" value="soft" checked><span>柔和</span></label>
+        <label><input type="radio" name="intensity" value="clear"><span>通透</span></label>
+      </div>
+    </div>
+    <p id="appearance-caption" aria-hidden="true"></p>
+    <p id="appearance-error" role="alert" hidden></p>
+  </dialog>
+  <dialog id="mobile-companion-dialog" aria-labelledby="mobile-heading">
+    <div class="mobile-heading"><h2 id="mobile-heading">手机录制</h2><button id="mobile-close" class="quiet-button" aria-label="关闭手机录制">关闭</button></div>
+    <div class="mobile-columns"><section><div class="mobile-section-heading"><h3>局域网配对</h3><button id="mobile-power">开启服务</button></div>
+    <label id="mobile-address-row" hidden>网卡地址<select id="mobile-address"></select></label>
+    <div id="mobile-pair" hidden><img id="mobile-qr" width="180" height="180" alt="手机一次性配对二维码">
+    <button id="mobile-copy" class="quiet-button">复制配对链接</button></div>
+    <p id="mobile-hint">开启后，用手机相机扫码配对。</p><label class="mobile-privacy"><input type="checkbox" id="mobile-samples"><span>模拟数据原型：允许复演暂存输入值<small>公开导出自动剥离</small></span></label>
+    <p class="mobile-tip">连不上？试试手机热点或 USB 共享网络。</p></section>
+    <section><div class="mobile-section-heading"><h3>已配对手机</h3><span id="mobile-count"></span></div><div id="mobile-devices"></div></section></div>
+    <p id="mobile-feedback" role="status"></p>
+  </dialog>
+  <div id="notice" class="notice" role="alert" hidden><svg aria-hidden="true"><use href="#i-info"/></svg><span id="notice-text"></span><button id="retry" hidden>重试</button><button id="dismiss-error" aria-label="关闭提示">关闭</button></div>
+  <main id="library-view" aria-labelledby="library-title" hidden>
+    <header class="library-heading">
+      <div><h2 id="library-title" tabindex="-1">访谈会话库</h2><p id="library-count">正在读取会话…</p></div>
+      <button id="archive-import" class="primary"><svg aria-hidden="true"><use href="#i-folder"/></svg>导入归档</button>
+    </header>
+    <div class="library-toolbar">
+      <div class="library-filters">
+        <select id="library-room" aria-label="按作战室筛选" hidden><option value="*">全部会话</option></select>
+        <input id="session-search" type="search" placeholder="搜索会话名称" aria-label="搜索会话名称">
+        <button id="library-new-group" class="quiet-button" aria-haspopup="dialog" hidden>新建分组</button>
+      </div>
+      <div class="bulk-tools">
+        <span id="selection-count"></span>
+        <button id="archive-move" aria-haspopup="dialog" disabled hidden>移动到组</button>
+        <button id="archive-rebuild" title="使用归档原型在后台重演操作并生成参考图" disabled>后台补图</button>
+        <button id="archive-folders" title="导出会话、步骤截图和可选原型" disabled>导出归档</button>
+        <button id="archive-export" disabled><svg aria-hidden="true"><use href="#i-down"/></svg>导出长图</button>
+        <button id="archive-delete" class="danger-outline" title="从本地会话库永久移除所选访谈" disabled hidden>删除</button>
+      </div>
+    </div>
+    <p id="library-status" role="status" hidden></p>
+    <details id="library-batch" hidden>
+      <summary id="library-batch-title">逐场进度</summary>
+      <ol id="library-batch-rows"></ol>
+      <nav id="library-batch-pager" class="pagination" aria-label="逐场进度分页" hidden>
+        <button id="batch-prev">上一页</button><span id="batch-page"></span><button id="batch-next">下一页</button>
+      </nav>
+    </details>
+    <div id="library-scroll" class="table-scroll">
+      <table class="library-table">
+        <thead><tr><th scope="col"><input id="select-sessions" type="checkbox" aria-label="选择全部匹配的会话"></th><th scope="col">访谈会话</th><th scope="col">录制时间</th><th scope="col">步骤截图</th><th scope="col">操作</th></tr></thead>
+        <tbody id="library-rows"></tbody>
+      </table>
+      <div id="library-empty" class="library-empty"><h3>尚无访谈会话</h3><p>停止录制后，会话会出现在这里，也可以导入已有的访谈目录。</p></div>
+    </div>
+    <div id="library-pagination" class="pagination" hidden><button id="library-prev">上一页</button><span id="library-page"></span><button id="library-next">下一页</button></div>
+  </main>
+  <main id="rooms-view" aria-labelledby="rooms-title" hidden>
+    <header class="library-heading">
+      <div><h2 id="rooms-title" tabindex="-1">作战室管理</h2><p>按导入批次整理 Demo，设置进入作战室时的播放顺序。</p></div>
+      <div class="rooms-actions">
+        <button id="rooms-close" type="button">返回工作台</button>
+        <button id="room-create" class="primary" type="button" aria-haspopup="dialog">新建作战室</button>
+      </div>
+    </header>
+    <div class="rooms-layout">
+      <section class="rooms-sidebar" aria-labelledby="room-list-title">
+        <h3 id="room-list-title" class="sr-only">作战室列表</h3>
+        <div class="rooms-list-toolbar">
+          <input id="select-rooms" type="checkbox" aria-label="选择全部可解散的作战室">
+          <span id="rooms-count"></span>
+          <button id="rooms-dissolve" class="danger-outline" type="button" aria-haspopup="dialog" hidden>批量解散</button>
+        </div>
+        <ul id="room-list" aria-labelledby="room-list-title"></ul>
+      </section>
+      <section id="room-detail" class="rooms-detail" aria-labelledby="room-detail-title">
+        <header class="rooms-detail-head">
+          <div class="room-detail-identity"><h3 id="room-detail-title"></h3><div id="room-detail-badges" class="room-badges"></div></div>
+          <div class="rooms-actions">
+            <button id="room-default" type="button">设为默认</button>
+            <button id="room-rename" type="button" aria-haspopup="dialog">改名</button>
+            <button id="room-dissolve" class="danger-outline" type="button" aria-haspopup="dialog">解散</button>
+            <button id="room-enter" class="primary" type="button">进入此作战室</button>
+          </div>
+        </header>
+        <div class="library-toolbar">
+          <div class="library-filters">
+            <input id="room-demo-search" type="search" placeholder="搜索 Demo 名称" aria-label="搜索 Demo 名称">
+            <select id="room-demo-batch" aria-label="按导入批次筛选 Demo" hidden></select>
+          </div>
+          <div class="bulk-tools">
+            <span id="room-demo-selection" role="status"></span>
+            <button id="room-demo-copy" type="button" aria-haspopup="dialog" disabled>复制到…</button>
+            <button id="room-demo-move" type="button" aria-haspopup="dialog" disabled>移动到…</button>
+            <button id="room-demo-remove" class="danger-outline" type="button" aria-haspopup="dialog" disabled>批量移除</button>
+            <button id="room-demo-clear" class="quiet-button quiet-danger" type="button" aria-haspopup="dialog" hidden>清空全部</button>
+          </div>
+        </div>
+        <div id="room-demo-scroll" class="table-scroll">
+          <table id="room-demo-table" class="library-table" aria-label="作战室 Demo">
+            <thead><tr><th scope="col"><input id="select-room-demos" type="checkbox" aria-label="选择全部匹配的 Demo"></th><th scope="col">Demo 名称</th><th scope="col">操作</th></tr></thead>
+            <tbody id="room-demo-rows"></tbody>
+          </table>
+          <div id="room-demo-empty" class="library-empty" hidden><h3></h3><p></p></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <main class="workspace">
+    <section class="preview-column" aria-labelledby="workspace-title">
+      <header class="workspace-header">
+        <div class="workspace-titles">
+          <h2 id="workspace-title">Demo 预览</h2>
+          <p id="entry-description"></p>
+        </div>
+        <div class="preview-actions">
+          <div id="device-switch" class="device-switch" role="group" aria-label="预览宽度">
+            <button data-device="desktop" aria-pressed="true"><svg aria-hidden="true"><use href="#i-desktop"/></svg>桌面</button>
+            <button data-device="mobile" aria-pressed="false"><svg aria-hidden="true"><use href="#i-mobile"/></svg>手机</button>
+          </div>
+          <button id="toggle-summary" class="summary-toggle" aria-controls="session-sidebar" aria-expanded="true" hidden><svg aria-hidden="true"><use href="#i-sidebar-right"/></svg><span>收起摘要</span></button>
+          <button id="back-to-preview" hidden><svg aria-hidden="true"><use href="#i-arrow-left"/></svg><span>返回录制台</span></button>
+          <button id="demo-fullscreen" title="全屏显示 Demo，按 Esc 回到录制台" hidden><svg aria-hidden="true"><use href="#i-fullscreen"/></svg>Demo 全屏</button>
+        </div>
+      </header>
+
+      <div id="file-tools" class="file-tools" hidden>
+        <div id="entry-wrap" class="entry-wrap" hidden>
+          <label for="entry-picker">当前 Demo</label>
+          <div id="demo-tabs" class="demo-tabs" role="group" aria-label="快速切换 Demo" hidden></div>
+          <select id="entry-picker" aria-label="当前 Demo"></select>
+          <button id="rename-demo" class="quiet-button" aria-label="重命名当前 Demo" hidden>改名</button>
+          <button id="remove-demo" class="quiet-button quiet-danger" aria-label="从当前列表移除这个 Demo" hidden>移除</button>
+        </div>
+        <span id="recording-switch-hint" class="recording-switch-hint" hidden>录中切换不中断访谈，自动记入切换标记</span>
+        <div id="replace-tools" class="replace-tools">
+          <button class="quiet-button" data-import="file"><svg aria-hidden="true"><use href="#i-file"/></svg>添加 HTML / ZIP</button>
+          <button class="quiet-button" data-import="directory"><svg aria-hidden="true"><use href="#i-folder"/></svg>添加文件夹</button>
+        </div>
+      </div>
+
+      <div id="preview-shell" class="preview-shell">
+        <div id="drop-zone" class="drop-zone">
+          <div class="import-panel">
+            <div class="import-copy">
+              <p id="empty-room-badge" class="empty-room-badge" hidden></p>
+              <h3>导入本地<br><em lang="en">Demo</em></h3>
+              <p>拖入一个或多个 Demo，一次访谈中可以切换录制。</p>
+              <div class="import-actions">
+                <button class="primary" data-import="file"><svg aria-hidden="true"><use href="#i-file"/></svg>导入 HTML / ZIP</button>
+                <button data-import="directory"><svg aria-hidden="true"><use href="#i-folder"/></svg>选择文件夹</button>
+              </div>
+              <p id="import-status" role="status" hidden></p>
+            </div>
+            <svg id="gesture-plate" class="gesture-plate" viewBox="0 0 680 560" aria-hidden="true"></svg>
+          </div>
+          <dl class="format-guide" aria-label="支持的导入方式">
+            <div><dt>HTML 入口</dt><dd>保留同级 assets 文件夹，直接选入口 HTML。</dd></div>
+            <div><dt>项目文件夹</dt><dd>保留原目录结构，可在多个场景之间切换。</dd></div>
+            <div><dt>ZIP 压缩包</dt><dd>完整 Demo 或场景合集，无需手动解压。</dd></div>
+          </dl>
+        </div>
+        <div id="preview-host" hidden></div>
+      </div>
+
+      <section id="report-view" class="report-view" aria-label="录制报告" hidden>
+        <div class="report-toolbar">
+          <div id="report-sections" role="group" aria-label="报告视图">
+            <button id="show-replay" data-report-pane="replay" aria-pressed="false">逐步回放</button>
+            <button id="show-gallery" data-report-pane="gallery" aria-pressed="false">操作截图墙</button>
+            <button id="show-details" data-report-pane="details" aria-pressed="true">行为明细</button>
+            <button id="show-flow" data-report-pane="flow" aria-pressed="false">全流程大图</button>
+            <button id="show-panoramic" data-report-pane="panoramic" aria-pressed="false">全景长图</button>
+          </div>
+          <span id="report-count"></span>
+        </div>
+        <p id="report-rebuild-status" role="status" hidden></p>
+        <section id="step-player" aria-label="逐步回放" hidden>
+          <div id="player-context" class="player-context">
+            <button id="player-return" class="quiet-button player-return" hidden></button>
+            <div class="player-step-badges">
+              <span id="player-gap-badge" class="player-gap-badge" hidden></span>
+              <span id="player-burst-badge" class="click-burst-badge" hidden></span>
+            </div>
+            <div id="player-pause-nav" class="player-pause-nav" hidden>
+              <button id="pause-prev" class="quiet-button" title="跳到上一处犹豫或长停顿">上一停顿</button>
+              <button id="pause-next" class="quiet-button" title="跳到下一处犹豫或长停顿">下一停顿</button>
+            </div>
+          </div>
+          <div class="frame-stage">
+            <img id="step-image" alt="" hidden>
+            <svg id="gesture-overlay" class="step-gesture" aria-hidden="true" hidden></svg>
+            <span id="step-scroll-badge" class="scroll-badge" hidden></span>
+            <div class="frame-placeholder">
+              <p id="frame-message" role="status"></p>
+              <section id="frame-diagnostics" aria-labelledby="frame-step-status" hidden>
+                <div class="frame-diagnostic-heading">
+                  <strong id="frame-step-status" aria-live="polite"></strong>
+                  <span id="frame-missing-tag" class="frame-missing-tag">缺少步骤截图</span>
+                </div>
+                <dl class="frame-diagnostic-lines">
+                  <dt>现场截图</dt><dd id="frame-capture-reason"></dd>
+                  <dt>后台补图</dt><dd id="frame-replay-reason"></dd>
+                </dl>
+                <div class="frame-diagnostic-actions">
+                  <button id="frame-jump-blocker" type="button" hidden></button>
+                  <button id="frame-context-toggle" type="button" disabled aria-expanded="false" aria-controls="frame-context-preview">查看上一张可用画面</button>
+                  <button id="frame-rebuild" type="button" hidden>后台补图</button>
+                </div>
+                <figure id="frame-context-preview" class="frame-context-preview" hidden>
+                  <figcaption id="frame-context-caption"></figcaption>
+                  <div id="frame-context-image"></div>
+                </figure>
+              </section>
+            </div>
+            <div id="playback-progress" class="playback-progress" hidden>
+              <span id="playback-feedback" role="status"></span>
+              <span class="playback-track" aria-hidden="true"><i id="playback-bar-fill"></i></span>
+            </div>
+          </div>
+          <div class="frame-caption"><strong id="step-title"></strong><span id="step-meta"></span></div>
+          <p id="step-observation" class="step-observation"></p>
+          <input type="range" id="step-seek" aria-label="选择回放步骤" min="1" max="1" value="1">
+          <div class="player-controls">
+            <div class="step-position"><span id="step-number" aria-live="off"></span><span id="frame-origin" hidden></span></div>
+            <div class="playback-buttons"><select id="playback-speed" aria-label="步骤截图播放节奏" title="按步骤截图顺序播放，不是连续录屏">
+              <option value="1">原始间隔 · 1×</option><option value="2">原始间隔 · 2×</option><option value="4">原始间隔 · 4×</option><option value="quick">快速浏览 · 每步 1.8 秒</option>
+            </select><button id="expand-frame" hidden><svg aria-hidden="true"><use href="#i-fullscreen"/></svg>查看大图</button><button id="step-prev">上一步</button><button id="play-steps" class="primary">播放</button><button id="step-next">下一步</button></div>
+          </div>
+        </section>
+        <section id="step-gallery" aria-label="操作截图墙" hidden>
+          <div class="gallery-bar">
+            <div class="gallery-bar-main">
+              <span id="gallery-coverage"></span>
+              <div id="gallery-filters" class="gallery-filters" role="group" aria-label="筛选截图墙步骤" hidden></div>
+            </div>
+            <button id="gallery-rebuild" hidden>后台补图</button>
+          </div>
+          <div class="gallery-scroll" tabindex="0" aria-label="各步骤截图"><ol id="gallery-list"></ol><p id="gallery-empty" hidden>这次访谈没有可查看的步骤。</p></div>
+          <div id="gallery-pagination" hidden></div>
+        </section>
+        <section id="flow-view" aria-label="全流程大图" hidden>
+          <ol id="flow-list"></ol><p id="flow-empty" hidden>这次访谈没有页面操作。</p>
+          <div id="flow-pagination" class="pagination" hidden><button id="flow-prev">上一页</button><span id="flow-page"></span><button id="flow-next">下一页</button></div>
+        </section>
+        <section id="panoramic-view" aria-label="全景长图预览" hidden></section>
+        <div id="report-detail" class="table-scroll" tabindex="0" aria-label="行为明细">
+          <section id="step-timing" aria-labelledby="timing-title">
+            <div class="timing-heading"><h3 id="timing-title">步骤时间轴</h3>
+              <div id="timing-filters" role="group" aria-label="筛选行为明细">
+                <button data-gap-filter="all" aria-pressed="true">全部</button>
+                <button data-gap-filter="hesitation" aria-pressed="false" title="3 秒至不足 8 秒">犹豫</button>
+                <button data-gap-filter="long" aria-pressed="false" title="8 秒及以上">长停顿</button>
+                <button data-gap-filter="bursts" aria-pressed="false" hidden>连续点击</button>
+              </div>
+            </div>
+            <div id="timing-strip" role="group" aria-label="本页步骤，按左右方向键移动，按回车定位"></div>
+            <div class="timing-caption"><span id="timing-range"></span><span id="timing-description"></span></div>
+          </section>
+          <div class="pagination" id="report-pagination" hidden><button id="previous-page">上一页</button><span id="page-label"></span><button id="next-page">下一页</button></div>
+          <table><thead><tr><th scope="col" title="录制开始后的相对时间">步骤 / 时间</th><th scope="col">操作前间隔</th><th scope="col">操作目标</th><th scope="col">页面与结果</th></tr></thead>
+          <tbody id="report-rows"></tbody></table>
+          <p id="report-empty" hidden>这份报告没有行为记录。</p>
+        </div>
+      </section>
+    </section>
+
+    <aside class="session" id="session-sidebar" aria-labelledby="session-heading">
+      <div class="session-inner">
+        <section class="session-controls" aria-labelledby="session-heading">
+          <div class="section-heading"><h2 id="session-heading">录制会话</h2><span id="phase" class="phase">待导入</span>
+            <button id="collapse-summary" class="summary-toggle" aria-label="收起会话摘要" title="收起会话摘要" aria-controls="session-sidebar" aria-expanded="true" hidden><svg aria-hidden="true"><use href="#i-sidebar-right"/></svg>收起</button>
+          </div>
+          <p id="stopped-session-banner" class="stopped-session-banner" hidden></p>
+          <div id="session-name-field" class="session-name-field" hidden>
+            <label for="session-name-input">访谈名称</label>
+            <input id="session-name-input" type="text" maxlength="96" autocomplete="off" spellcheck="false" placeholder="输入访谈名称">
+          </div>
+          <div class="meter">
+            <div><span class="metric-caption">录制时长</span><strong id="clock">00:00</strong></div>
+            <div><span class="metric-caption">行为数</span><strong id="count">0</strong></div>
+          </div>
+          <button id="view-session" class="view-session" hidden><svg aria-hidden="true"><use href="#i-report"/></svg>查看本次报告<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <button class="record-button" id="record" aria-describedby="capture-note" disabled><svg aria-hidden="true"><use id="record-icon" href="#i-play"/></svg><span id="record-label">开始录制</span></button>
+          <button id="next-participant" class="next-participant" hidden>结束并开始下一位</button>
+          <p id="capture-note">同时保存 Demo 画面</p>
+        </section>
+        <section id="timeline-section" class="timeline-section" aria-labelledby="timeline-title">
+          <div class="timeline-heading"><svg aria-hidden="true"><use href="#i-log"/></svg><h3 id="timeline-title">行为时间线</h3></div>
+          <div id="timeline-empty" class="timeline-empty">
+            <span class="empty-rail" aria-hidden="true"><i></i><i></i><i></i></span>
+            <p><strong id="empty-heading">等待录制</strong><span id="empty-detail">开始录制后，在 Demo 中的操作会依次显示在这里。</span></p>
+          </div>
+          <p id="timeline-limit" hidden></p>
+          <ol id="timeline" aria-label="行为时间线"></ol>
+        </section>
+        <section id="summary-section" class="summary-section" hidden>
+          <section class="stat-group"><h3>操作统计</h3><dl id="action-stats" class="stats-list"></dl></section>
+          <section class="stat-group"><h3>相邻步骤间隔</h3><dl id="interval-stats" class="stats-list"></dl><p id="interval-empty" hidden>至少需要两个带时间的相邻步骤。</p></section>
+          <section id="prototype-summary" class="stat-group" aria-labelledby="prototype-heading" hidden>
+            <h3 id="prototype-heading">归档原型</h3>
+            <p id="prototype-source"></p>
+            <ul id="prototype-versions"></ul>
+          </section>
+          <h3>会话时间</h3>
+          <dl><dt>开始时间</dt><dd id="summary-start"></dd><dt>结束时间</dt><dd id="summary-end"></dd></dl>
+        </section>
+        <footer class="export-panel">
+          <h3>导出报告</h3>
+          <p id="export-result" role="status" hidden></p>
+          <button id="export-session" class="session-export" hidden><svg aria-hidden="true"><use href="#i-folder"/></svg>导出访谈归档</button>
+          <div class="export-actions">
+            <button id="export-json" disabled><svg aria-hidden="true"><use href="#i-down"/></svg>导出 JSON</button>
+            <button id="export-md" disabled><svg aria-hidden="true"><use href="#i-down"/></svg>导出 Markdown</button>
+          </div>
+        </footer>
+      </div>
+    </aside>
+  </main>
+  <dialog id="studio-prompt" class="room-dialog" aria-labelledby="prompt-title" aria-describedby="prompt-description">
+    <form id="prompt-form">
+      <div class="room-dialog-head"><div><h2 id="prompt-title"></h2><p id="prompt-description" hidden></p></div></div>
+      <div id="prompt-fields"></div>
+      <footer><button type="button" id="prompt-cancel">取消</button><button type="submit" id="prompt-confirm" class="primary">确定</button></footer>
+    </form>
+  </dialog>
+  <dialog id="frame-viewer" aria-labelledby="viewer-title">
+    <div class="viewer-header">
+      <div class="viewer-heading">
+        <h2 id="viewer-title"></h2>
+        <span id="viewer-gap-badge" class="player-gap-badge" hidden></span>
+        <span id="viewer-burst-badge" class="click-burst-badge" hidden></span>
+        <span id="viewer-origin" hidden></span>
+      </div>
+      <div class="viewer-actions"><button id="frame-size" aria-pressed="false">原始尺寸</button><button id="close-frame">返回报告</button></div>
+    </div>
+    <div id="viewer-area" tabindex="0" aria-label="大图画面"></div>
+    <footer class="viewer-footer">
+      <p id="viewer-replay-note" class="step-observation has-replay-reason" hidden></p>
+      <input type="range" id="viewer-seek" aria-label="选择大图回放步骤" min="1" max="1" value="1">
+      <div class="player-controls">
+        <div class="step-position">
+          <span id="viewer-step-number"></span>
+          <div id="viewer-pause-nav" class="player-pause-nav" hidden>
+            <button id="viewer-pause-prev" class="quiet-button" title="跳到上一处犹豫或长停顿">上一停顿</button>
+            <button id="viewer-pause-next" class="quiet-button" title="跳到下一处犹豫或长停顿">下一停顿</button>
+          </div>
+        </div>
+        <div class="playback-buttons">
+          <select id="viewer-speed" aria-label="大图回放节奏"></select>
+          <button id="viewer-prev">上一步</button>
+          <button id="viewer-play" class="primary">播放</button>
+          <button id="viewer-next">下一步</button>
+        </div>
+      </div>
+    </footer>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "demo-recorder-studio",
+  "productName": "Demo Recorder Studio",
+  "version": "0.9.8",
+  "private": true,
+  "description": "本地 Demo 用户行为录制台",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "pretest": "install-electron",
+    "test": "node --test --test-concurrency=1 test/*.test.cjs",
+    "package": "node scripts/package-mac.cjs",
+    "package:win": "node scripts/package-win.cjs",
+    "sync:harmony": "node scripts/sync-harmony-shared.cjs"
+  },
+  "dependencies": {
+    "htmlparser2": "10.1.0",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "playwright-core": "1.64.1"
+  }
+}
