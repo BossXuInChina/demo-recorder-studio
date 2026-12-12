@@ -4,8 +4,9 @@ cd "$(dirname "$0")"
 project=$(cd .. && pwd)
 output="$project/dist/native"
 mkdir -p "$output"
-stage=$(mktemp -d "$output/.package.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
+work=$(mktemp -d "$output/.package.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+stage="$work/bundle.noindex"
 app='原型行为分析-Native.app'
 zip='原型行为分析-Native-macOS-arm64.zip'
 bundle="$stage/$app/Contents"
@@ -28,12 +29,6 @@ if (( bytes > 8000000 )); then
   echo "ZIP exceeds the 8 MB limit ($bytes bytes)" >&2
   exit 1
 fi
-# Keep the last runnable native build until the new app and zip have both verified.
-if [[ -e "$output/$app" ]]; then mv "$output/$app" "$stage/previous.app"; fi
-if ! mv "$stage/$app" "$output/$app"; then
-  if [[ -e "$stage/previous.app" ]]; then mv "$stage/previous.app" "$output/$app"; fi
-  exit 1
-fi
+/usr/bin/unzip -tqq "$stage/$zip"
 mv -f "$stage/$zip" "$output/$zip"
-echo "$output/$app"
 echo "$output/$zip ($bytes bytes)"

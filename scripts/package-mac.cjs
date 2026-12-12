@@ -1,8 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
+const { parseArgs, promisify } = require('node:util');
+const run = promisify(execFile);
 const root = path.resolve(__dirname, '..');
-const {values:{checkpoint}} = require('node:util').parseArgs({options:{checkpoint:{type:'string'}}});
+const {values:{checkpoint}} = parseArgs({options:{checkpoint:{type:'string'}}});
 const version = checkpoint || require('../package.json').version;
 if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version)) throw new Error('测试检查点版本无效。');
 const dist = path.join(root, 'dist', version);
@@ -12,11 +14,20 @@ const source = path.resolve(path.dirname(electron), '../..');
 const name = '原型行为分析';
 fs.mkdirSync(dist, {recursive:true});
 const temp = fs.mkdtempSync(path.join(dist, '.package-'));
-const built = path.join(temp, name + '.app');
-const output = path.join(dist, name + '.app');
+// Keep even checkpoint bundles out of Spotlight while signing and archiving.
+const built = path.join(temp, 'bundle.noindex', name + '.app');
 const archive = name + '-macOS-' + process.arch + '.zip';
-try {
-  execFileSync('ditto', [source, built]);
+// Let the build unwind and remove its own staging directory on cancellation.
+const cancel = new AbortController();
+for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, () => {
+    process.exitCode = code;
+    cancel.abort();
+  });
+}
+async function build() {
+  fs.mkdirSync(path.dirname(built));
+  await run('ditto', [source, built], {signal:cancel.signal});
   const resources = path.join(built, 'Contents/Resources');
   const app = path.join(resources, 'app');
   fs.mkdirSync(app, {recursive:true});
@@ -67,13 +78,13 @@ try {
   fs.utimesSync(plist, now, now);
   execFileSync('codesign',['--force','--deep','--sign','-',built],{stdio:'inherit'});
   execFileSync('codesign',['--verify','--deep','--strict',built]);
-  execFileSync('ditto',['-c','-k','--sequesterRsrc','--keepParent',built,path.join(temp,archive)]);
-  fs.renameSync(path.join(temp,archive),path.join(dist,archive));
-  if (checkpoint) {
-    const previous = path.join(temp,'previous.app');
-    if (fs.existsSync(output)) fs.renameSync(output,previous);
-    try { fs.renameSync(built,output); }
-    catch (error) { if (fs.existsSync(previous)) fs.renameSync(previous,output); throw error; }
-  } else fs.rmSync(output,{recursive:true,force:true});
+  const stagedZip = path.join(temp, archive);
+  await run('ditto',['-c','-k','--sequesterRsrc','--keepParent',built,stagedZip], {signal:cancel.signal});
+  await run('/usr/bin/unzip', ['-tqq', stagedZip], {signal:cancel.signal});
+  fs.renameSync(stagedZip, path.join(dist, archive));
   console.log(path.join(dist,archive));
-} finally { fs.rmSync(temp,{recursive:true,force:true}); }
+}
+build().finally(() => fs.rmSync(temp,{recursive:true,force:true})).catch(error => {
+  console.error(error.name === 'AbortError' ? '已取消打包。' : error);
+  process.exitCode ||= 1;
+});

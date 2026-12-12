@@ -24,7 +24,9 @@ swift test --package-path native-macos
 native-macos/package-native.sh
 ```
 
-从 `dist/native/` 运行生成的应用。打包脚本会把桌面 UI、手机网页和录制脚本一起装入应用资源目录。直接执行 Swift 裸二进制会缺少这些资源。两种 Mac 打包脚本都使用本地临时签名，不包含 Developer ID 公证。
+原生版输出 `dist/native/原型行为分析-Native-macOS-arm64.zip`，其中包含桌面 UI、手机网页和录制脚本。直接执行 Swift 裸二进制会缺少这些资源。
+
+两种 Mac 打包脚本（含 Electron 的 `--checkpoint` 测试版本）都只输出 ZIP。脚本校验签名和压缩包后才替换同名 ZIP，退出时会清理本次构建的临时 `.app`。打包不会修改已安装的应用。安装时解压对应 ZIP，将应用移到「应用程序」并替换旧版。两个版本均使用本地临时签名，未做 Apple 公证。
 
 ## HarmonyOS
 
