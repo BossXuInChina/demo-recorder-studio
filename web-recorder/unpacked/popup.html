@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>网页录制</title><link rel="stylesheet" href="style.css"></head>
+<body class="popup">
+<header class="brand"><img src="icon48.png" width="30" height="30" alt="">网页录制<span class="eyebrow">STUDIO &nbsp;/&nbsp; WEB</span></header>
+<main>
+  <div class="line"><strong id="label" aria-live="polite">正在连接</strong><span id="count"></span></div>
+  <div id="timer">00:00</div>
+  <p id="site"></p>
+  <p id="hint"></p>
+  <div id="options" hidden>
+    <label id="multi" class="choice" hidden>录制范围
+      <select id="range">
+        <option value="site">同一网站的所有页签</option>
+        <option value="mixed">混合站点（灰度和正式站）</option>
+        <option value="linked">仅关联页签</option>
+        <option value="single">仅当前页签</option>
+      </select>
+    </label>
+    <div id="group" hidden>
+      <label for="sites">本次范围 · 始终包含当前站，每行一个</label>
+      <textarea id="sites" rows="2" spellcheck="false" autocomplete="off" aria-describedby="rules" placeholder="例如 *.example.com"></textarea>
+      <p id="rules">*. 包含主域及所有子域。可另填正式站或只列具体域名。</p>
+    </div>
+    <label class="choice">隐私保护
+      <select id="privacy" aria-describedby="hint">
+        <option value="design" selected>设计验证</option>
+        <option value="strict">严格保护</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="shotsOnly">仅录步骤和截图，省去视频</label>
+  </div>
+  <p id="permission" hidden></p>
+  <button id="upgrade" hidden>将流畅录制切到本页</button>
+  <label id="confirm" hidden><input type="checkbox" id="consent">已获录制同意，确认所选范围内的画面可保存</label>
+  <p id="error" role="alert" hidden></p>
+  <div class="actions">
+    <button id="start" class="primary" hidden><i></i>开始录制</button>
+    <button id="pause" hidden>暂停</button>
+    <button id="resume" hidden>继续录制</button>
+    <button id="stop" class="primary" hidden>停止并查看</button>
+    <button id="review" class="primary" hidden>查看与导出</button>
+  </div>
+</main>
+<footer>仅保存在本机<span id="scope">无音频 · 单个标签页</span></footer>
+<script type="module" src="popup.js"></script>
+</body></html>

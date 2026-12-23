@@ -41,3 +41,7 @@ yauzl 还包含两段改编代码，随包提供上游许可原文。
 
 - `crc32.js` 改编自 Brian J. Brennan 的 [buffer-crc32](https://github.com/brianloveswords/buffer-crc32/tree/v0.2.13)，见 [MIT 许可](licenses/buffer-crc32-MIT.txt)。
 - `fd-slicer.js` 改编自 Andrew Kelley 的 [node-fd-slicer](https://github.com/andrewrk/node-fd-slicer)，见 [MIT 许可](licenses/node-fd-slicer-MIT.txt)。
+
+## Chrome 网页录制扩展
+
+扩展在本机使用 [tldts 7.6.9](https://www.npmjs.com/package/tldts/v/7.6.9) 识别域名边界。三个扩展包均附带 [MIT 许可与版权声明](web-recorder/unpacked/tldts-LICENSE.txt)。此依赖仅用于扩展。

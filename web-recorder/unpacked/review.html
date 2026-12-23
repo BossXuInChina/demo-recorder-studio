@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>现场回放 · 网页录制</title><link rel="stylesheet" href="style.css"></head>
+<body class="review">
+<header><div class="brand"><img src="icon48.png" alt="" width="34" height="34">网页录制 <span class="eyebrow">STUDIO &nbsp;/&nbsp; WEB</span></div>
+<div class="actions"><button id="remove">删除本机副本</button><button id="export" class="primary" disabled>导出访谈 ZIP ↓</button></div></header>
+<main>
+<section class="overview">
+<div><div id="date" class="mono"></div><h1 id="title">现场回放</h1></div>
+<p id="summary"></p>
+</section>
+<p class="warning" id="notice" role="status"></p>
+<div class="desk" hidden>
+<section class="stage">
+<div class="line controls">
+<div role="group" aria-label="回放方式"><button id="pictures" aria-pressed="true">步骤截图</button><button id="footage" aria-pressed="false">连续视频</button><button id="switchView" hidden>查看原始记录</button></div>
+<span id="size" class="mono"></span>
+</div>
+<div id="browserStrip" role="group" aria-label="模拟页签栏" hidden>
+<button id="earlierTabs" class="strip-arrow" aria-label="向左查看更多页签" hidden>‹</button>
+<div id="browserTabs"></div>
+<button id="laterTabs" class="strip-arrow" aria-label="向右查看更多页签" hidden>›</button>
+<span id="tabStatus" title="仅展示录制范围内的页签。点击已访问的页签可定位到对应步骤。">模拟页签</span>
+</div>
+<div class="media">
+<div id="picture" hidden><img id="frame" alt="现场步骤图"><span id="dot" hidden></span></div>
+<video id="video" controls playsinline muted hidden></video>
+<p id="empty">尚无步骤</p>
+</div>
+<div class="line transport"><button id="back" aria-label="上一步">←</button><button id="play">播放</button><button id="next" aria-label="下一步">→</button>
+<span id="moment" class="mono"></span><label id="parts" hidden>片段 <select id="part"></select></label></div>
+<p id="caption"></p>
+</section>
+<section class="list">
+<div class="line" id="timelineHead"><h2>操作时间线</h2><button id="follow" hidden>回到当前步</button><span id="count"></span>
+<button id="edit" hidden>整理步骤</button></div>
+<div id="organize" hidden>
+  <div class="line"><h2>整理步骤</h2><button id="cancelEdit">取消</button><button id="applyEdit">应用</button></div>
+  <div id="editActions" role="group" aria-label="调整当前步骤">
+    <button id="setStart" title="保留当前步及之后的操作">设为起点</button>
+    <button id="setEnd" title="保留当前步及之前的操作">设为终点</button>
+    <button id="omit">排除此步</button>
+  </div>
+  <div class="line"><span id="kept" role="status"></span><button id="undo">撤销</button><button id="reset">全部恢复</button></div>
+</div>
+<ol id="rows" tabindex="0" aria-label="操作步骤"></ol></section>
+</div>
+<section class="instructions line"><button id="help">如何导入录制台</button><span id="volume"></span>
+<span id="selectionNote" hidden></span>
+<label><input type="checkbox" id="includeVideo" checked>导出时附带无声视频</label>
+</section>
+</main>
+<dialog id="guide"><h2>在录制台中复盘</h2><p>解压 ZIP，在「会话库」选择「导入归档」，选中解压后的文件夹。客户端读取操作和现场图，视频可在本页或解压后单独查看。无需登录原网站。</p>
+<p>「整理步骤」可指定首尾、排除单步。精简包只含保留的操作和现场图，保留步骤间的原有时间差。要保存完整录像，请切到「查看原始记录」另行导出。</p>
+<p>只保留最近一场访谈。开始下一场前，请确认导出成功，再删除本机副本。画面可能包含业务数据，分享前请检查。</p>
+<form method="dialog"><button>关闭</button></form></dialog>
+<dialog id="confirmDelete"><h2>删除整场本机访谈？</h2><p>将同时删除原始操作、截图、视频和整理结果。精简包不含原视频，请先确认需要的原始记录也已导出。删除后无法恢复。</p>
+<form method="dialog"><button>取消</button><button class="primary" value="delete">确认删除</button></form></dialog>
+<script type="module" src="review.js"></script>
+</body></html>

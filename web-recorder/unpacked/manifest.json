@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "原型行为分析 · 网页录制",
+  "version": "0.8.0",
+  "minimum_chrome_version": "120",
+  "description": "可一次授权灰度站和正式站，在同一窗口内自动接续录制。用模拟页签栏回看步骤和视频，在本机导出 Studio 访谈。",
+  "permissions": ["activeTab", "scripting", "tabCapture", "offscreen", "debugger"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "action": {"default_title": "原型行为分析 · 网页录制", "default_popup": "popup.html"},
+  "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'"
+  }
+}

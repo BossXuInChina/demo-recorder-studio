@@ -15,6 +15,26 @@
 
 桌面测试使用真实的 Electron 运行时。测试前会自动准备与锁文件匹配的 Electron 运行时。macOS 外观测试只在 Mac 上执行。没有本地 HAP 时，针对已编译 HAP 的核验会跳过。
 
+## Chrome 扩展
+
+```sh
+npm run package:web
+node --test test/web-recorder.test.cjs
+```
+
+三个包生成到 `dist/web-recorder-0.8.0/`，扩展版本取自独立的 Manifest。打包会检查每个脚本的语法，并逐文件比对 ZIP 内容。按[安装指南](guide.md#chrome)选择一版。源码目录 `web-recorder/unpacked` 对应普通版。
+
+要测试真实扩展弹窗和归档，使用 Chrome for Testing 与临时配置。通过 `CHROME_FOR_TESTING` 指定浏览器可执行文件，`EXTENSION` 指向解压后包含 manifest.json 的目录。测试只使用本机模拟站点，输出位于 `.artifacts/web-recorder/`。在 macOS 上可执行以下命令。
+
+```sh
+export CHROME_FOR_TESTING="/path/to/Google Chrome for Testing"
+mkdir -p .artifacts/extensions
+for f in dist/web-recorder-0.8.0/*.zip; do unzip -oq "$f" -d .artifacts/extensions; done
+EXTENSION=.artifacts/extensions/Web-Recorder-Single-0.8.0 node scripts/smoke-web-recorder.mjs
+EXTENSION=.artifacts/extensions/Web-Recorder-0.8.0 node scripts/smoke-web-recorder.mjs --forms
+EXTENSION=.artifacts/extensions/Web-Recorder-Auto-0.8.0 node scripts/smoke-web-recorder.mjs --auto
+```
+
 ## 原生 macOS
 
 需要 Apple Silicon Mac、macOS 14 或更新版本与可用的 Swift 工具链。部分互操作测试也会调用 Node.js。

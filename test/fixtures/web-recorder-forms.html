@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>活动编辑 · 本地测试页</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f2;color:#16372f;font:15px/1.5 -apple-system,"PingFang SC",sans-serif}
+main{width:min(880px,94%);margin:4vh auto;padding:26px 36px;background:#fff;border:1px solid #dce2de;border-radius:16px}
+header,footer{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:25px;margin:4px 0 0}
+small,footer{color:#62776e;font-size:13px}
+section{margin:22px 0;display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}
+label,section>div{display:grid;gap:6px;font-size:14px;min-width:0}
+.field{font-family:inherit;font-size:16px;line-height:22px;padding:10px 12px;width:100%;height:46px;border:1px solid #bac9c3;border-radius:7px;background:#fff;color:#153b31;resize:none}
+.field:focus{outline:2px solid #16825f;outline-offset:-1px}
+.field::placeholder{color:#92a59c}
+button{padding:10px 24px;background:#08694c;color:#fff;border:none;border-radius:7px;font:inherit}
+footer{border-top:1px solid #e0e8e2;padding-top:16px}
+#note{width:230px}
+</style>
+<main>
+<header><div><small>山行手册　/　活动管理</small><h1>编辑周末徒步计划</h1></div><small>表单测试页 · 虚构数据</small></header>
+<section>
+  <label>活动名称<input id="name" class="field" placeholder="请填写活动名称"></label>
+  <label>活动难度<select id="level" class="field"><option>初级 · 休闲</option><option>中级 · 进阶</option></select></label>
+  <label>集合地点<input id="search" type="search" class="field" value="公园北门"></label>
+  <label>备注<textarea id="memo" class="field">请提前十分钟到达</textarea></label>
+  <div>装备清单<div id="editor" class="field" contenteditable>饮用水、登山杖</div></div>
+  <div>路线说明<div id="custom" class="field" role="textbox" tabindex="0">沿溪谷步道向北行进</div></div>
+  <div>内部编号（隐私标记）<div id="internal" class="field" data-private>测试编号 008</div></div>
+  <div>外部预约（嵌入页面）<iframe class="field" id="embedded" title="预约" srcdoc="<style>body{margin:0;font:16px/22px system-ui;color:#153b31}</style>周六上午 09:00"></iframe></div>
+</section>
+<footer><span data-recorder-private id="note">内部备注仅供组织者查看</span><button>保存</button></footer>
+</main>
+</html>

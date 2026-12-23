@@ -1,7 +1,7 @@
 {
   "name": "demo-recorder-studio",
   "productName": "Demo Recorder Studio",
-  "version": "0.9.9",
+  "version": "0.10.0",
   "private": true,
   "description": "本地 Demo 用户行为录制台",
   "main": "src/main.cjs",
@@ -10,6 +10,7 @@
     "pretest": "install-electron",
     "test": "node --test --test-concurrency=1 test/*.test.cjs",
     "package": "node scripts/package-mac.cjs",
+    "package:web": "node scripts/package-web-recorder.mjs",
     "package:win": "node scripts/package-win.cjs",
     "sync:harmony": "node scripts/sync-harmony-shared.cjs"
   },

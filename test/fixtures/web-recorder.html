@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>行程清单 · 本地测试页</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f3f5f2;color:#1c352b;margin:0;height:240vh;font:16px/1.6 -apple-system,"PingFang SC",sans-serif}
+header{height:96px;border-bottom:1px solid #dce2de;display:flex;align-items:center;justify-content:flex-end;padding:0 6%;font-weight:600}
+input{position:absolute;top:30px;left:30px;width:180px;height:36px;padding:0 12px;border:1px solid #ddd}
+main{padding:5vh 10%}
+h1{font-size:clamp(26px,4vw,42px);margin:8px 0}
+small{font:12px monospace;letter-spacing:.12em;color:#65786f}
+section{position:absolute;top:34vh;left:10%;width:80%;height:calc(12vh + 64px);background:white;border:1px solid #dce2de;border-radius:16px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 5%;gap:6px}
+section strong{font-size:clamp(16px,2.5vw,23px)}
+#detail{color:#65786f;font-size:14px}
+button{position:absolute;top:40vh;left:68%;width:112px;height:64px;background:#088438;color:white;border:none;font:16px system-ui;border-radius:10px;cursor:pointer}
+button:active{background:#09542e}button:hover{outline:4px solid #0f6e3325}
+ol{position:absolute;top:calc(50vh + 64px);padding:0;left:10%;width:80%;list-style:none}
+li{display:flex;align-items:center;gap:6%;padding:22px 10px;border-bottom:1px solid #dce2de}
+li span:last-child{margin-left:auto;color:#65786f;font-size:13px}
+a{position:fixed;right:10%;bottom:24px;color:#076140;background:#fff;padding:8px 18px;border:1px solid #dde3dc;border-radius:30px;text-decoration:none}
+@media(max-width:640px){header{font-size:13px}section{left:6%;width:88%}li{font-size:14px}}
+</style>
+<header><input aria-label="搜索" value="private">山行手册　/　示例</header>
+<main><small>WEEKEND TRAIL　/　02</small><h1>周末徒步计划</h1>
+<section><strong>选择路线</strong><div id="detail">第 1 步，共 3 步</div></section>
+<button>下一步</button><ol></ol><a href="/two?token=demo-secret">查看详情</a></main>
+<script>
+const items=['溪谷步道','山腰观景台','石桥休息点','林间小径','茶园路口','北坡栈道','竹林水源点','旧驿站','石径岔口','临湖草地','东门出口']
+const details=location.pathname==='/two'
+if(details) document.querySelector('h1').textContent='溪谷步道详情'
+for(const [i,name] of items.entries()){
+ const li=document.createElement('li')
+ li.innerHTML='<small>'+String(i+1).padStart(2,'0')+'</small><span>'+name+'</span><span>'+(i*.8).toFixed(1)+' km</span>'
+ document.querySelector('ol').append(li)
+}
+window.count=0
+document.querySelector('button').onclick=()=>{
+ document.body.style.background='#fff5e9'
+ const step=++window.count%3
+ document.querySelector('strong').textContent=['选择路线','确认补给点','核对行程'][step]
+ document.querySelector('#detail').textContent='第 '+(step+1)+' 步，共 3 步'
+}
+</script></html>
