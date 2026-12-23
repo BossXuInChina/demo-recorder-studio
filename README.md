@@ -6,7 +6,9 @@
 
 [![《下一位》原型行为分析产品短片，点击下载 MP4](docs/next.jpg)](https://github.com/BossXuInChina/demo-recorder-studio/releases/download/v0.10.0/Next-v3-1080p60.mp4)
 
-[下载《下一位》V3 · 30 秒 · 1080p60 · 静音 MP4](https://github.com/BossXuInChina/demo-recorder-studio/releases/download/v0.10.0/Next-v3-1080p60.mp4)　片中展示了扫码测试、连续访谈和回看第一场的过程。编号、时间和二维码均为演示内容。
+[下载《下一位》V3 · 30 秒 · 1080p60 · 有声 MP4](https://github.com/BossXuInChina/demo-recorder-studio/releases/download/v0.10.0/Next-v3-1080p60.mp4)　片中展示了扫码测试、连续访谈和回看第一场的过程。编号、时间和二维码均为演示内容。
+
+> **《下一位》音乐与音效**　《Pocket Logic》《Offset Cut》《Paper Light》由 [Google Flow Music](https://www.flowmusic.app/)（Lyria）生成。影片选用《Pocket Logic》配乐，并从三首曲目中采样制作音效。音乐剪辑、音效设计与混音由 BossXu 完成。
 
 ## 选择你的设备
 
